@@ -188,12 +188,12 @@ export function App() {
     setModelStatus("loading");
     try {
       let activeBackend: InferenceBackend;
-      let streamUrl = DEFAULT_STREAM_MODEL_URL;
+      let streamUrl = FALLBACK_HF_STREAM_URL;
       try {
-        activeBackend = await engine.loadModel(DEFAULT_MODEL_URL);
-      } catch {
         activeBackend = await engine.loadModel(FALLBACK_HF_MODEL_URL);
-        streamUrl = FALLBACK_HF_STREAM_URL;
+      } catch {
+        activeBackend = await engine.loadModel(DEFAULT_MODEL_URL);
+        streamUrl = DEFAULT_STREAM_MODEL_URL;
       }
       try {
         await engine.loadStreamingModel(streamUrl);
