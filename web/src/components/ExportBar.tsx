@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   toBlenderPython,
   toGodotTres,
@@ -10,6 +9,7 @@ import {
   type LipSyncCue,
   type RhubarbShape,
 } from "lipsync-2d-web";
+import { DownloadIcon } from "./Icons.tsx";
 
 interface ExportBarProps {
   cues: readonly LipSyncCue<RhubarbShape>[];
@@ -31,78 +31,79 @@ function downloadText(filename: string, content: string, mimeType = "text/plain;
 }
 
 export function ExportBar({ cues, frames, duration, soundFile }: ExportBarProps) {
-  const [copiedBlender, setCopiedBlender] = useState(false);
   const hasCues = cues.length > 0;
   const baseName = soundFile.replace(/\.[^/.]+$/, "") || "lipsync";
 
-  const handleCopyBlender = async () => {
-    const script = toBlenderPython(cues, 24);
-    try {
-      await navigator.clipboard.writeText(script);
-      setCopiedBlender(true);
-      window.setTimeout(() => setCopiedBlender(false), 1800);
-    } catch {
-      downloadText(`${baseName}_blender.py`, script, "text/x-python;charset=utf-8");
-    }
-  };
-
   return (
-    <section className="panel" aria-label="Export Lip-Sync Data">
-      <div className="panel-head">
-        <h2 className="panel-title">Export</h2>
-        <span className="muted-note">{hasCues ? `${baseName}` : "No cues yet"}</span>
+    <div className="rail-group" aria-label="Export lip-sync">
+      <div className="section-head">
+        <span className="details-title">
+          <DownloadIcon size={14} />
+          Export
+        </span>
       </div>
-
       <div className="export-grid">
         <button
           type="button"
-          className="btn"
+          className="chip-btn"
           disabled={!hasCues}
+          aria-label="Download Rhubarb JSON"
+          title="Rhubarb JSON"
           onClick={() => downloadText(`${baseName}.json`, toRhubarbJson(cues, duration, soundFile), "application/json")}
         >
-          Rhubarb JSON
+          JSON
         </button>
         <button
           type="button"
-          className="btn"
+          className="chip-btn"
           disabled={!hasCues}
+          aria-label="Download Rhubarb TSV"
+          title="Rhubarb TSV"
           onClick={() => downloadText(`${baseName}.tsv`, toRhubarbTsv(cues), "text/tab-separated-values")}
         >
-          Rhubarb TSV
+          TSV
         </button>
         <button
           type="button"
-          className="btn"
+          className="chip-btn"
           disabled={!hasCues}
+          aria-label="Download Rhubarb XML"
+          title="Rhubarb XML"
           onClick={() => downloadText(`${baseName}.xml`, toRhubarbXml(cues, duration, soundFile), "application/xml")}
         >
-          Rhubarb XML
+          XML
         </button>
         <button
           type="button"
-          className="btn"
+          className="chip-btn"
           disabled={frames.length === 0}
+          aria-label="Download Live2D JSON"
+          title="Live2D JSON"
           onClick={() => downloadText(`${baseName}_live2d.json`, toLive2DJson(frames, 50), "application/json")}
         >
-          Live2D JSON
+          Live2D
         </button>
         <button
           type="button"
-          className="btn"
+          className="chip-btn"
           disabled={!hasCues}
+          aria-label="Download Godot Animation .tres"
+          title="Godot .tres"
           onClick={() => downloadText(`${baseName}.tres`, toGodotTres(cues, duration), "text/plain")}
         >
-          Godot .tres
+          Godot
         </button>
         <button
           type="button"
-          className="btn"
+          className="chip-btn"
           disabled={!hasCues}
-          onClick={handleCopyBlender}
+          aria-label="Download Blender Python script"
+          title="Blender .py"
+          onClick={() => downloadText(`${baseName}_blender.py`, toBlenderPython(cues, 24), "text/x-python;charset=utf-8")}
         >
-          {copiedBlender ? "Copied Script" : "Copy Blender .py"}
+          Blender
         </button>
       </div>
-    </section>
+    </div>
   );
 }

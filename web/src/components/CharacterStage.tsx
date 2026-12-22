@@ -5,17 +5,16 @@ import {
   type MouthCurves,
   type RhubarbShape,
 } from "lipsync-2d-web";
+import { CloseIcon } from "./Icons.tsx";
 
 export type VectorStyle = "editorial" | "indie";
 
 interface CharacterStageProps {
   shape: RhubarbShape;
   style: VectorStyle;
-  onStyleChange: (style: VectorStyle) => void;
   curves?: MouthCurves;
   lockedShape: RhubarbShape | null;
   onSelectPreviewShape: (shape: RhubarbShape | null) => void;
-  isLiveActive: boolean;
 }
 
 interface MouthGeom {
@@ -204,7 +203,6 @@ function MouthRenderer({
   if (shape === "G" || base.teethBiteLip) {
     return (
       <g>
-        {/* Lower lip tucked up under upper teeth */}
         <path
           d={`M ${cx - halfW} ${cy + 1} Q ${cx} ${cy + 8} ${cx + halfW} ${cy + 1} Q ${cx} ${cy + 3.5} ${cx - halfW} ${cy + 1} Z`}
           fill={lipFill}
@@ -212,7 +210,6 @@ function MouthRenderer({
           strokeWidth={2}
           strokeLinejoin="round"
         />
-        {/* Upper teeth biting onto lower lip */}
         <path
           d={`M ${cx - halfW * 0.8} ${cy - 3.5} L ${cx + halfW * 0.8} ${cy - 3.5} L ${cx + halfW * 0.72} ${cy + 2.2} Q ${cx} ${cy + 3.2} ${cx - halfW * 0.72} ${cy + 2.2} Z`}
           fill="#ffffff"
@@ -257,7 +254,6 @@ function MouthRenderer({
     );
   }
 
-  // Open shapes: B, C, D, E, H
   const topY = cy - openH * 0.34;
   const botY = cy + openH * 0.66;
   const cornerY = cy + openH * 0.04;
@@ -341,11 +337,9 @@ function MouthRenderer({
 export function CharacterStage({
   shape,
   style,
-  onStyleChange,
   curves,
   lockedShape,
   onSelectPreviewShape,
-  isLiveActive,
 }: CharacterStageProps) {
   const [isBlinking, setIsBlinking] = useState(false);
 
@@ -373,48 +367,20 @@ export function CharacterStage({
   const info = RHUBARB_DESCRIPTIONS[shape];
 
   return (
-    <section className="panel stage-panel" aria-label="2D Character Stage">
-      <div className="stage-toolbar">
-        <div className="segmented" role="group" aria-label="Character Vector Style">
-          <button
-            type="button"
-            className={`segmented-btn ${style === "editorial" ? "is-active" : ""}`}
-            onClick={() => onStyleChange("editorial")}
-          >
-            Editorial Vector
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${style === "indie" ? "is-active" : ""}`}
-            onClick={() => onStyleChange("indie")}
-          >
-            Indie Rig
-          </button>
-        </div>
-
-        {lockedShape ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => onSelectPreviewShape(null)}
-            title="Return character to audio / mic lip-sync"
-          >
-            Sync to Audio
-          </button>
-        ) : (
-          <span className="muted-note">
-            {isLiveActive ? "Live Mic Sync" : "Click a shape below to preview"}
-          </span>
-        )}
-      </div>
-
+    <section className="stage-panel" aria-label="2D Character Stage">
       <div className="stage-canvas-wrap">
-        <div className="stage-hud">
-          <span className="shape-chip">
-            {shape} · {info.label}
-          </span>
-          <span className="shape-chip">{info.phonemes}</span>
-        </div>
+        {lockedShape && (
+          <button
+            type="button"
+            className="stage-unlock-btn"
+            aria-label="Unlock preview and sync to audio"
+            title="Sync to audio"
+            onClick={() => onSelectPreviewShape(null)}
+          >
+            {lockedShape}
+            <CloseIcon size={12} />
+          </button>
+        )}
 
         <svg
           className="stage-svg"
@@ -424,22 +390,17 @@ export function CharacterStage({
         >
           {style === "editorial" ? (
             <g>
-              {/* Soft backdrop disk */}
               <circle cx="140" cy="136" r="104" fill="#e6dfd1" stroke="#b9b09f" strokeWidth="1.5" />
-              {/* Neck & collar */}
               <path d="M 118 194 L 118 228 L 162 228 L 162 194 Z" fill="#efc8ab" stroke="#221e1a" strokeWidth="2.4" />
               <path d="M 76 250 C 82 218, 108 214, 140 214 C 172 214, 198 218, 204 250 Z" fill="#2e6fa7" stroke="#221e1a" strokeWidth="2.4" />
-              {/* Ears */}
               <ellipse cx="76" cy="136" rx="11" ry="16" fill="#efc8ab" stroke="#221e1a" strokeWidth="2.4" />
               <ellipse cx="204" cy="136" rx="11" ry="16" fill="#efc8ab" stroke="#221e1a" strokeWidth="2.4" />
-              {/* Head */}
               <path
                 d={`M 82 114 C 82 64, 198 64, 198 114 L 196 ${154 + jawOffset * 0.4} C 194 ${194 + jawOffset}, 166 ${206 + jawOffset}, 140 ${206 + jawOffset} C 114 ${206 + jawOffset}, 86 ${194 + jawOffset}, 84 ${154 + jawOffset * 0.4} Z`}
                 fill="#f7d7be"
                 stroke="#221e1a"
                 strokeWidth="2.6"
               />
-              {/* Editorial Hair */}
               <path
                 d="M 78 112 C 74 56, 128 38, 168 48 C 198 56, 208 82, 202 118 C 192 94, 174 86, 148 86 C 118 86, 94 94, 78 112 Z"
                 fill="#2c2724"
@@ -447,10 +408,8 @@ export function CharacterStage({
                 strokeWidth="2.4"
                 strokeLinejoin="round"
               />
-              {/* Eyebrows */}
               <path d="M 101 107 Q 114 102 126 107" fill="none" stroke="#2c2724" strokeWidth="2.8" strokeLinecap="round" />
               <path d="M 154 107 Q 166 102 179 107" fill="none" stroke="#2c2724" strokeWidth="2.8" strokeLinecap="round" />
-              {/* Eyes */}
               {isBlinking ? (
                 <g stroke="#221e1a" strokeWidth="2.6" strokeLinecap="round">
                   <path d="M 104 126 Q 114 130 124 126" fill="none" />
@@ -464,9 +423,7 @@ export function CharacterStage({
                   <circle cx="168" cy="124" r="1.8" fill="#ffffff" />
                 </g>
               )}
-              {/* Nose */}
               <path d="M 140 126 L 136 144 L 145 145" fill="none" stroke="#221e1a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              {/* Cheek subtle tint */}
               <ellipse cx="99" cy="146" rx="8" ry="4" fill="#e58a77" opacity="0.32" />
               <ellipse cx="181" cy="146" rx="8" ry="4" fill="#e58a77" opacity="0.32" />
 
@@ -483,9 +440,7 @@ export function CharacterStage({
             </g>
           ) : (
             <g>
-              {/* Indie-game / anime stylized rig */}
               <rect x="28" y="24" width="224" height="224" rx="28" fill="#dce7f2" stroke="#9db6cd" strokeWidth="1.5" />
-              {/* Back hair silhouette */}
               <path
                 d="M 66 126 C 62 66, 102 36, 140 36 C 178 36, 218 66, 214 126 L 210 184 L 182 174 L 98 174 L 70 184 Z"
                 fill="#29324b"
@@ -493,22 +448,17 @@ export function CharacterStage({
                 strokeWidth="2.6"
                 strokeLinejoin="round"
               />
-              {/* Neck & hoodie */}
               <rect x="122" y="190" width="36" height="34" fill="#f3cbb1" stroke="#181d2c" strokeWidth="2.4" />
               <path d="M 74 248 C 82 214, 110 212, 140 212 C 170 212, 198 214, 206 248 Z" fill="#465c96" stroke="#181d2c" strokeWidth="2.6" />
-              {/* Ears */}
               <ellipse cx="78" cy="140" rx="9" ry="14" fill="#f6d5be" stroke="#181d2c" strokeWidth="2.2" />
               <ellipse cx="202" cy="140" rx="9" ry="14" fill="#f6d5be" stroke="#181d2c" strokeWidth="2.2" />
-              {/* Tapered chin anime face */}
               <path
                 d={`M 82 110 C 82 66, 198 66, 198 110 L 195 ${152 + jawOffset * 0.35} C 190 ${184 + jawOffset * 0.7}, 158 ${204 + jawOffset}, 140 ${205 + jawOffset} C 122 ${204 + jawOffset}, 90 ${184 + jawOffset * 0.7}, 85 ${152 + jawOffset * 0.35} Z`}
                 fill="#fce1ce"
                 stroke="#181d2c"
                 strokeWidth="2.6"
               />
-              {/* Cel shadow under chin/hair */}
               <path d="M 88 106 Q 140 120 192 106 L 192 94 Q 140 84 88 94 Z" fill="#e6bca2" opacity="0.55" />
-              {/* Expressive anime eyes */}
               {isBlinking ? (
                 <g stroke="#181d2c" strokeWidth="3" strokeLinecap="round">
                   <path d="M 97 132 Q 112 138 126 132" fill="none" />
@@ -516,7 +466,6 @@ export function CharacterStage({
                 </g>
               ) : (
                 <g>
-                  {/* Left eye */}
                   <ellipse cx="112" cy="130" rx="14" ry="13" fill="#ffffff" stroke="#181d2c" strokeWidth="2.2" />
                   <ellipse cx="114" cy="131" rx="8.5" ry="10.5" fill="#3a6bc4" />
                   <ellipse cx="114" cy="132" rx="4.5" ry="5.8" fill="#181d2c" />
@@ -524,7 +473,6 @@ export function CharacterStage({
                   <circle cx="118" cy="136" r="1.5" fill="#ffffff" />
                   <path d="M 96 125 Q 112 114 127 124" fill="none" stroke="#181d2c" strokeWidth="3.4" strokeLinecap="round" />
 
-                  {/* Right eye */}
                   <ellipse cx="168" cy="130" rx="14" ry="13" fill="#ffffff" stroke="#181d2c" strokeWidth="2.2" />
                   <ellipse cx="166" cy="131" rx="8.5" ry="10.5" fill="#3a6bc4" />
                   <ellipse cx="166" cy="132" rx="4.5" ry="5.8" fill="#181d2c" />
@@ -533,10 +481,8 @@ export function CharacterStage({
                   <path d="M 153 124 Q 168 114 184 125" fill="none" stroke="#181d2c" strokeWidth="3.4" strokeLinecap="round" />
                 </g>
               )}
-              {/* Brows */}
               <path d="M 98 110 Q 112 104 125 110" fill="none" stroke="#181d2c" strokeWidth="2.3" strokeLinecap="round" />
               <path d="M 155 110 Q 168 104 182 110" fill="none" stroke="#181d2c" strokeWidth="2.3" strokeLinecap="round" />
-              {/* Front bangs */}
               <path
                 d="M 74 116 C 72 62, 114 42, 140 42 C 166 42, 208 62, 206 116 L 194 90 L 182 114 L 166 84 L 144 116 L 130 82 L 106 112 L 90 88 Z"
                 fill="#354162"
@@ -544,7 +490,6 @@ export function CharacterStage({
                 strokeWidth="2.4"
                 strokeLinejoin="round"
               />
-              {/* Nose & blush */}
               <path d="M 139 144 L 141 148" fill="none" stroke="#181d2c" strokeWidth="2" strokeLinecap="round" />
               <ellipse cx="97" cy="150" rx="9" ry="4.5" fill="#f07e78" opacity="0.34" />
               <ellipse cx="183" cy="150" rx="9" ry="4.5" fill="#f07e78" opacity="0.34" />
@@ -564,7 +509,7 @@ export function CharacterStage({
         </svg>
       </div>
 
-      <div className="shape-strip" role="group" aria-label="Rhubarb Mouth Shapes">
+      <div className="shape-strip" role="group" aria-label="Rhubarb mouth shapes">
         {RHUBARB_SHAPES.map((code) => {
           const desc = RHUBARB_DESCRIPTIONS[code];
           const active = shape === code;
@@ -574,11 +519,11 @@ export function CharacterStage({
               type="button"
               className={`shape-btn ${active ? "is-active" : ""}`}
               aria-pressed={lockedShape === code}
+              aria-label={`Shape ${code}: ${desc.label} (${desc.phonemes})`}
               title={`${code}: ${desc.label} (${desc.phonemes})`}
               onClick={() => onSelectPreviewShape(lockedShape === code ? null : code)}
             >
-              <span className="shape-btn-code">{code}</span>
-              <span className="shape-btn-hint">{desc.phonemes.split(",")[0]}</span>
+              {code}
             </button>
           );
         })}

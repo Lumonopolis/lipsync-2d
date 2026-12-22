@@ -1,79 +1,73 @@
 {
   "project": "lipsync-2d",
-  "model": "v3_clean (100% CC0/CC-BY-4.0) lipsync_student_offline_fp16.onnx (6.55 MB) + lipsync_student_streaming_fp16.onnx (6.54 MB)",
+  "tool": "playwright",
+  "model": "v3_clean lipsync_student_offline_fp16.onnx (6.55 MB) + streaming_fp16.onnx (6.54 MB)",
   "consoleErrors": [],
   "flows": [
     {
-      "name": "desktop-light-en-initial-inference",
-      "viewport": {
-        "width": 1280,
-        "height": 800
-      },
-      "theme": "light",
-      "steps": [
-        "Open studio and wait for v3_clean ONNX WASM Ready",
-        "Verify initial EN demo audio (hello_studio.wav) runs automatic WASM inference",
-        "Verify 0 horizontal overflow and all 6 export buttons enabled"
-      ],
-      "assertions": {
-        "cues": 10,
-        "enabledExports": 6,
-        "frames": 81,
-        "inferenceMs": 48.3,
-        "overflowX": 0,
-        "status": "WASM Ready",
-        "totalExports": 6
-      },
-      "screenshot": "qa/desktop-light.png"
-    },
-    {
-      "name": "desktop-dark-ja-es-multilingual-rig-scrub",
-      "viewport": {
-        "width": 1280,
-        "height": 800
-      },
-      "theme": "dark",
-      "steps": [
-        "Switch to Japanese demo (/samples/ja_demo.wav) and Indie Rig in dark mode",
-        "Scrub timeline mid-speech and verify live cues, visemes, and mouth curves update",
-        "Switch to Spanish demo (/samples/es_demo.wav) and verify multilingual inference succeeds"
-      ],
-      "assertions": {
-        "cues": 35,
-        "enabledExports": 6,
-        "frames": 196,
-        "inferenceMs": 13.6,
-        "overflowX": 0,
-        "sample": "ja_demo.wav",
-        "status": "WASM Ready",
-        "timecode": "1.34s / 3.93s",
-        "spanishCheck": {
-          "cues": 39,
-          "frames": 147,
-          "sample": "es_demo.wav"
-        }
-      },
+      "viewport": "desktop-dark-1280x900",
+      "action": "Load studio, auto-load 6.55 MB ONNX WASM model and analyze EN demo",
+      "assertion": "words=35, stage=996x592 (51.2% vp), svg=495x460, overflowX=false",
+      "passed": true,
       "screenshot": "qa/desktop-dark.png"
     },
     {
-      "name": "mobile-dark-responsive-and-touch-targets",
-      "viewport": {
-        "width": 390,
-        "height": 844
-      },
-      "theme": "dark",
-      "steps": [
-        "Resize viewport to 390x844 mobile dark layout",
-        "Verify overflowX == 0 and all visible interactive controls >= 44px height"
-      ],
-      "assertions": {
-        "innerWidth": 390,
-        "minControlHeightPx": 44,
-        "overflowX": 0,
-        "scrollWidth": 390,
-        "smallControlsCount": 0
-      },
+      "viewport": "desktop-dark-1280x900",
+      "action": "Download Rhubarb JSON & Blender .py, JA + Indie mid-speech scrub, expand Visemes + Model, Play/Pause playback, ES inference",
+      "assertion": "cues=10, timeAdvanced='1.33 / 3.93s' -> '1.98 / 3.93s', modelMeta='WASM \u00b7 15 ms'",
+      "passed": true
+    },
+    {
+      "viewport": "desktop-light-1280x900",
+      "action": "Light theme load, WASM inference, expand Visemes",
+      "assertion": "words=35, overflowX=false",
+      "passed": true,
+      "screenshot": "qa/desktop-light.png"
+    },
+    {
+      "viewport": "mobile-dark-390x844",
+      "action": "Initial mobile WASM load, tap Download icon -> Export sheet ('Export' title, 6 enabled exports), Escape dismiss",
+      "assertion": "words=20, stage=374x526 (59.8% vp), minTouch=40px, overflowX=false",
+      "passed": true,
       "screenshot": "qa/mobile-dark.png"
+    }
+  ],
+  "viewports": [
+    {
+      "name": "desktop-dark",
+      "width": 1280,
+      "height": 900,
+      "scrollWidth": 1280,
+      "scrollHeight": 900,
+      "overflowX": false,
+      "visibleWordCount": 35,
+      "stagePct": 51.2,
+      "svgPct": 19.8,
+      "minTouchHeightPx": 28
+    },
+    {
+      "name": "desktop-light",
+      "width": 1280,
+      "height": 900,
+      "scrollWidth": 1280,
+      "scrollHeight": 900,
+      "overflowX": false,
+      "visibleWordCount": 35,
+      "stagePct": 51.2,
+      "svgPct": 19.8,
+      "minTouchHeightPx": 28
+    },
+    {
+      "name": "mobile-dark",
+      "width": 390,
+      "height": 844,
+      "scrollWidth": 390,
+      "scrollHeight": 844,
+      "overflowX": false,
+      "visibleWordCount": 20,
+      "stagePct": 59.8,
+      "svgPct": 41.1,
+      "minTouchHeightPx": 40
     }
   ]
 }

@@ -13,6 +13,21 @@ import { CharacterStage, type VectorStyle } from "./components/CharacterStage.ts
 import { ExportBar } from "./components/ExportBar.tsx";
 import { Timeline } from "./components/Timeline.tsx";
 import { VisemePanel } from "./components/VisemePanel.tsx";
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  CpuIcon,
+  DownloadIcon,
+  FrameBackIcon,
+  FrameForwardIcon,
+  MicIcon,
+  MoonIcon,
+  PauseIcon,
+  PlayIcon,
+  SunIcon,
+  UploadIcon,
+  WaveMarkIcon,
+} from "./components/Icons.tsx";
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 function assetUrl(relPath: string): string {
@@ -20,10 +35,10 @@ function assetUrl(relPath: string): string {
 }
 
 const DEMO_SAMPLES = [
-  { label: "EN · Hello Studio (1.62s)", url: assetUrl("samples/hello_studio.wav"), file: "hello_studio.wav" },
-  { label: "EN · Phoneme Sweep (1.64s)", url: assetUrl("samples/phoneme_sweep.wav"), file: "phoneme_sweep.wav" },
-  { label: "JA · Japanese Demo (3.9s)", url: assetUrl("samples/ja_demo.wav"), file: "ja_demo.wav" },
-  { label: "ES · Spanish Demo (2.9s)", url: assetUrl("samples/es_demo.wav"), file: "es_demo.wav" },
+  { id: "en", label: "EN", title: "English demo", url: assetUrl("samples/hello_studio.wav"), file: "hello_studio.wav" },
+  { id: "ja", label: "JA", title: "Japanese demo", url: assetUrl("samples/ja_demo.wav"), file: "ja_demo.wav" },
+  { id: "es", label: "ES", title: "Spanish demo", url: assetUrl("samples/es_demo.wav"), file: "es_demo.wav" },
+  { id: "sweep", label: "Sweep", title: "Phoneme sweep demo", url: assetUrl("samples/phoneme_sweep.wav"), file: "phoneme_sweep.wav" },
 ] as const;
 
 const DEFAULT_MODEL_URL = assetUrl("models/lipsync2d.onnx");
@@ -76,7 +91,7 @@ function findCueAtTime(cues: readonly LipSyncCue<RhubarbShape>[], time: number):
 }
 
 function formatTime(sec: number): string {
-  return `${sec.toFixed(2)}s`;
+  return sec.toFixed(2);
 }
 
 export function App() {
@@ -90,18 +105,18 @@ export function App() {
 
   const audioFileInputRef = useRef<HTMLInputElement | null>(null);
   const modelFileInputRef = useRef<HTMLInputElement | null>(null);
+  const sheetTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light",
   );
   const [modelStatus, setModelStatus] = useState<ModelStatus>("loading");
   const [backend, setBackend] = useState<InferenceBackend | null>(null);
-  const [modelMessage, setModelMessage] = useState("Checking /models/lipsync2d.onnx...");
-  void modelMessage;
 
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [audioFileName, setAudioFileName] = useState<string>("hello_studio.wav");
-  const [selectedSampleUrl, setSelectedSampleUrl] = useState<string>("");
+  const [isCustomAudio, setIsCustomAudio] = useState(false);
+  const [selectedSampleUrl, setSelectedSampleUrl] = useState<string>(DEMO_SAMPLES[0].url);
   const [waveformPeaks, setWaveformPeaks] = useState<Float32Array | null>(null);
 
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
@@ -117,6 +132,7 @@ export function App() {
   const [vectorStyle, setVectorStyle] = useState<VectorStyle>("editorial");
   const [lockedShape, setLockedShape] = useState<RhubarbShape | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -170,7 +186,6 @@ export function App() {
     const engine = engineRef.current ?? new LipSyncEngine({ wasmPaths: ORT_WASM_BASE });
     engineRef.current = engine;
     setModelStatus("loading");
-    setModelMessage(`Loading ${DEFAULT_MODEL_URL}...`);
     try {
       let activeBackend: InferenceBackend;
       let streamUrl = DEFAULT_STREAM_MODEL_URL;
@@ -183,16 +198,14 @@ export function App() {
       try {
         await engine.loadStreamingModel(streamUrl);
       } catch {
-        // Dedicated streaming model is optional; engine handles single-model cleanly.
+        // Dedicated streaming model is optional.
       }
       setBackend(activeBackend);
       setModelStatus("ready");
-      setModelMessage(`Ready (${activeBackend.toUpperCase()})`);
       setErrorMsg(null);
-    } catch (err) {
+    } catch {
       setBackend(null);
       setModelStatus("missing");
-      setModelMessage(err instanceof Error ? err.message : "ONNX model not found.");
     }
   }, []);
 
@@ -205,7 +218,6 @@ export function App() {
     };
   }, [loadDefaultModel, stopPlayback]);
 
-  // Re-run analysis automatically if model becomes ready while audio is already loaded.
   useEffect(() => {
     if (modelStatus === "ready" && audioBuffer && !analysis && !isAnalyzing) {
       void runAnalysis(audioBuffer);
@@ -213,7 +225,7 @@ export function App() {
   }, [modelStatus, audioBuffer, analysis, isAnalyzing, runAnalysis]);
 
   const loadAudioArrayBuffer = useCallback(
-    async (arrayBuf: ArrayBuffer, name: string) => {
+    async (arrayBuf: ArrayBuffer, name: string, custom: boolean) => {
       stopPlayback();
       setErrorMsg(null);
       try {
@@ -221,6 +233,7 @@ export function App() {
         const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
         setAudioBuffer(decoded);
         setAudioFileName(name);
+        setIsCustomAudio(custom);
         setWaveformPeaks(computeWaveformPeaks(decoded));
         setCurrentTime(0);
         setAnalysis(null);
@@ -243,19 +256,16 @@ export function App() {
       const name = sample?.file ?? "sample.wav";
       try {
         const res = await fetch(url);
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status} ${res.statusText}`);
-        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const buf = await res.arrayBuffer();
-        await loadAudioArrayBuffer(buf, name);
+        await loadAudioArrayBuffer(buf, name, false);
       } catch (err) {
-        setErrorMsg(`Failed to load demo audio: ${err instanceof Error ? err.message : String(err)}`);
+        setErrorMsg(`Failed to load demo: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
     [loadAudioArrayBuffer],
   );
 
-  // Load initial sample waveform cleanly on startup so studio opens populated.
   useEffect(() => {
     void handleLoadSample(DEMO_SAMPLES[0].url);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -265,7 +275,7 @@ export function App() {
     async (files: FileList | File[]) => {
       const list = Array.from(files);
       if (list.length === 0) return;
-      const engine = engineRef.current ?? new LipSyncEngine({ wasmPaths: "/ort/" });
+      const engine = engineRef.current ?? new LipSyncEngine({ wasmPaths: ORT_WASM_BASE });
       engineRef.current = engine;
       setModelStatus("loading");
       setErrorMsg(null);
@@ -277,14 +287,13 @@ export function App() {
         const activeBackend = await engine.loadModel(primaryBuf, streamBuf);
         setBackend(activeBackend);
         setModelStatus("ready");
-        setModelMessage(`${primaryFile.name} (${activeBackend.toUpperCase()})`);
         if (audioBuffer) {
           await runAnalysis(audioBuffer);
         }
       } catch (err) {
         setModelStatus("missing");
         setBackend(null);
-        setModelMessage(err instanceof Error ? err.message : String(err));
+        setErrorMsg(err instanceof Error ? err.message : String(err));
       }
     },
     [audioBuffer, runAnalysis],
@@ -384,7 +393,7 @@ export function App() {
 
     const engine = engineRef.current;
     if (!engine || !engine.isLoaded()) {
-      setErrorMsg("Load an ONNX lip-sync model before starting live microphone inference.");
+      setErrorMsg("Model not loaded yet.");
       return;
     }
 
@@ -398,19 +407,28 @@ export function App() {
           if (last) setLiveFrame(last);
         },
         (err) => {
-          setErrorMsg(`Microphone inference error: ${err.message}`);
+          setErrorMsg(`Mic error: ${err.message}`);
           setIsMicActive(false);
         },
       );
       micHandleRef.current = handle;
       setIsMicActive(true);
     } catch (err) {
-      setErrorMsg(`Microphone unavailable: ${err instanceof Error ? err.message : String(err)}`);
+      setErrorMsg(`Mic unavailable: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, [isMicActive, stopPlayback]);
 
+  const closeSheet = useCallback(() => {
+    setMobileSheetOpen(false);
+    sheetTriggerRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && mobileSheetOpen) {
+        closeSheet();
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (e.code === "Space") {
@@ -426,7 +444,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [stepFrame, togglePlayback]);
+  }, [closeSheet, mobileSheetOpen, stepFrame, togglePlayback]);
 
   const activePlaybackFrame = useMemo(() => {
     if (!analysis || analysis.frames.length === 0) return null;
@@ -450,10 +468,51 @@ export function App() {
   }, [activeFrame, analysis, currentTime, isMicActive, liveFrame, lockedShape]);
 
   const duration = audioBuffer?.duration ?? analysis?.duration ?? 0;
+  const sheetTitle = isCustomAudio
+    ? `Export · ${audioFileName.replace(/\.[^/.]+$/, "")}`
+    : "Export & Inspector";
+
+  const renderInspectorContent = () => (
+    <>
+      <ExportBar
+        cues={analysis?.rhubarbCues ?? []}
+        frames={analysis?.frames ?? []}
+        duration={duration}
+        soundFile={audioFileName}
+      />
+      <VisemePanel frame={lockedShape ? null : activeFrame} />
+      <details className="rail-details">
+        <summary className="details-summary">
+          <span className="details-title">
+            <CpuIcon size={14} />
+            Model
+          </span>
+          <ChevronDownIcon className="details-chevron" size={14} />
+        </summary>
+        <div className="details-body">
+          <button
+            type="button"
+            className="btn btn-full"
+            onClick={() => modelFileInputRef.current?.click()}
+          >
+            <UploadIcon size={14} />
+            Load .onnx
+          </button>
+          {analysis && (
+            <div className="meta-line">
+              {analysis.backend.toUpperCase()} · {Math.round(analysis.inferenceMs)} ms
+            </div>
+          )}
+          {!analysis && backend && <div className="meta-line">{backend.toUpperCase()}</div>}
+        </div>
+      </details>
+    </>
+  );
 
   return (
     <div
       className={`studio-shell ${isDragging ? "is-dragging" : ""}`}
+      data-model-status={modelStatus}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -473,71 +532,86 @@ export function App() {
         }
         const audioFile = files[0]!;
         setSelectedSampleUrl("");
-        void audioFile.arrayBuffer().then((buf) => loadAudioArrayBuffer(buf, audioFile.name));
+        void audioFile.arrayBuffer().then((buf) => loadAudioArrayBuffer(buf, audioFile.name, true));
       }}
     >
+      <input
+        ref={audioFileInputRef}
+        type="file"
+        accept="audio/*,.wav,.mp3,.ogg,.m4a"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            setSelectedSampleUrl("");
+            void f.arrayBuffer().then((buf) => loadAudioArrayBuffer(buf, f.name, true));
+          }
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={modelFileInputRef}
+        type="file"
+        accept=".onnx"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files) void handleModelFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+
       <header className="studio-header">
         <div className="header-brand">
+          <WaveMarkIcon size={18} className="brand-mark" />
           <h1 className="brand-title">LipSync 2D</h1>
-          <span
-            className={`status-pill ${
-              modelStatus === "ready"
-                ? "is-ready"
-                : modelStatus === "loading"
-                  ? "is-loading"
-                  : "is-error"
-            }`}
-          >
-            <span className="status-dot" aria-hidden="true" />
-            {modelStatus === "ready"
-              ? `${backend?.toUpperCase() ?? "WASM"} Ready`
-              : modelStatus === "loading"
-                ? "Loading Model"
-                : "Model Missing"}
-          </span>
         </div>
 
         <div className="header-controls">
-          <input
-            ref={modelFileInputRef}
-            type="file"
-            accept=".onnx"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files) void handleModelFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
           <button
             type="button"
-            className="btn"
-            onClick={() => modelFileInputRef.current?.click()}
+            className="icon-btn"
+            aria-label="Upload audio file"
+            title="Upload audio"
+            onClick={() => audioFileInputRef.current?.click()}
           >
-            Load .onnx
+            <UploadIcon size={16} />
           </button>
+
           <button
             type="button"
-            className="btn"
+            className={`icon-btn ${isMicActive ? "is-danger" : ""}`}
+            aria-label={isMicActive ? "Stop live microphone" : "Start live microphone"}
+            aria-pressed={isMicActive}
+            title={isMicActive ? "Stop mic" : "Live mic"}
+            onClick={() => void toggleMic()}
+          >
+            <MicIcon size={16} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
             aria-label="Toggle color theme"
+            title={theme === "dark" ? "Light theme" : "Dark theme"}
             onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           >
-            {theme === "dark" ? "Light" : "Dark"}
+            {theme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
           </button>
         </div>
+
+        {(modelStatus === "loading" || isAnalyzing) && <div className="header-progress" aria-hidden="true" />}
       </header>
 
       {modelStatus === "missing" && (
         <div className="model-notice" role="status">
-          <span>
-            No ONNX weights at <code>/models/lipsync2d.onnx</code> — load a local <code>.onnx</code> file to run inference.
-          </span>
+          <span>Model unavailable</span>
           <div className="model-notice-actions">
             <button type="button" className="btn" onClick={() => void loadDefaultModel()}>
-              Retry Default
+              Retry
             </button>
             <button type="button" className="btn btn-primary" onClick={() => modelFileInputRef.current?.click()}>
-              Select .onnx
+              .onnx
             </button>
           </div>
         </div>
@@ -546,105 +620,62 @@ export function App() {
       {errorMsg && (
         <div className="error-banner" role="alert">
           <span>{errorMsg}</span>
-          <button type="button" className="btn" onClick={() => setErrorMsg(null)}>
-            Dismiss
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            aria-label="Dismiss error"
+            onClick={() => setErrorMsg(null)}
+          >
+            <CloseIcon size={14} />
           </button>
         </div>
       )}
 
       <main className="studio-main">
         <div className="workspace-col">
-          <section className="panel transport-bar" aria-label="Audio Source and Transport">
-            <div className="transport-group">
-              <input
-                ref={audioFileInputRef}
-                type="file"
-                accept="audio/*,.wav,.mp3,.ogg,.m4a"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    setSelectedSampleUrl("");
-                    void f.arrayBuffer().then((buf) => loadAudioArrayBuffer(buf, f.name));
-                  }
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                className="btn"
-                onClick={() => audioFileInputRef.current?.click()}
-              >
-                Upload Audio
-              </button>
-
-              <select
-                className="select"
-                aria-label="Demo Audio Sample"
-                value={selectedSampleUrl}
-                onChange={(e) => void handleLoadSample(e.target.value)}
-              >
-                <option value="">Demo audio...</option>
-                {DEMO_SAMPLES.map((s) => (
-                  <option key={s.url} value={s.url}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                className={`btn ${isMicActive ? "btn-danger" : ""}`}
-                aria-pressed={isMicActive}
-                onClick={() => void toggleMic()}
-              >
-                {isMicActive ? "Stop Mic" : "Live Mic"}
-              </button>
+          <div className="subbar">
+            <div className="sample-pills" role="group" aria-label="Demo audio samples">
+              {DEMO_SAMPLES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`pill-btn ${selectedSampleUrl === s.url ? "is-active" : ""}`}
+                  aria-label={s.title}
+                  aria-pressed={selectedSampleUrl === s.url}
+                  title={s.title}
+                  onClick={() => void handleLoadSample(s.url)}
+                >
+                  {s.label}
+                </button>
+              ))}
             </div>
 
-            <div className="transport-group">
+            <div className="segmented" role="group" aria-label="Character rig style">
               <button
                 type="button"
-                className="btn btn-icon"
-                disabled={!audioBuffer}
-                aria-label="Previous 20ms frame"
-                title="Step Back 20ms (Left Arrow)"
-                onClick={() => stepFrame(-1)}
+                className={`segmented-btn ${vectorStyle === "editorial" ? "is-active" : ""}`}
+                aria-pressed={vectorStyle === "editorial"}
+                onClick={() => setVectorStyle("editorial")}
               >
-                ◀
+                Editorial
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
-                disabled={!audioBuffer}
-                onClick={togglePlayback}
+                className={`segmented-btn ${vectorStyle === "indie" ? "is-active" : ""}`}
+                aria-pressed={vectorStyle === "indie"}
+                onClick={() => setVectorStyle("indie")}
               >
-                {isPlaying ? "Pause" : "Play"}
+                Indie
               </button>
-              <button
-                type="button"
-                className="btn btn-icon"
-                disabled={!audioBuffer}
-                aria-label="Next 20ms frame"
-                title="Step Forward 20ms (Right Arrow)"
-                onClick={() => stepFrame(1)}
-              >
-                ▶
-              </button>
-              <span className="timecode">
-                {formatTime(currentTime)} / {formatTime(duration)}
-              </span>
             </div>
-          </section>
+          </div>
 
           <CharacterStage
             shape={activeShape}
             style={vectorStyle}
-            onStyleChange={setVectorStyle}
             curves={lockedShape ? undefined : activeFrame?.mouthCurves}
             lockedShape={lockedShape}
             onSelectPreviewShape={setLockedShape}
-            isLiveActive={isMicActive}
           />
 
           <Timeline
@@ -652,33 +683,98 @@ export function App() {
             cues={analysis?.rhubarbCues ?? []}
             duration={duration}
             currentTime={currentTime}
+            theme={theme}
             onSeek={handleSeek}
           />
         </div>
 
-        <aside className="inspector-col">
-          <VisemePanel frame={lockedShape ? null : activeFrame} />
-          <ExportBar
-            cues={analysis?.rhubarbCues ?? []}
-            frames={analysis?.frames ?? []}
-            duration={duration}
-            soundFile={audioFileName}
-          />
-          {analysis && (
-            <section className="panel">
-              <p className="muted-note">
-                {analysis.frames.length} frames · {analysis.rhubarbCues.length} cues ·{" "}
-                {analysis.inferenceMs.toFixed(1)} ms ({analysis.backend.toUpperCase()})
-              </p>
-            </section>
-          )}
-          {isAnalyzing && (
-            <section className="panel">
-              <p className="muted-note">Running ONNX inference...</p>
-            </section>
-          )}
+        <aside className="inspector-col" aria-label="Export and visemes">
+          {renderInspectorContent()}
         </aside>
       </main>
+
+      <footer className="transport-dock" aria-label="Playback controls">
+        <div className="dock-spacer" />
+
+        <div className="dock-center">
+          <button
+            type="button"
+            className="icon-btn dock-btn"
+            disabled={!audioBuffer}
+            aria-label="Previous 20ms frame"
+            title="Step back 1 frame (Left Arrow)"
+            onClick={() => stepFrame(-1)}
+          >
+            <FrameBackIcon size={16} />
+          </button>
+
+          <button
+            type="button"
+            className="play-btn"
+            disabled={!audioBuffer}
+            aria-label={isPlaying ? "Pause" : "Play"}
+            title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+            onClick={togglePlayback}
+          >
+            {isPlaying ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn dock-btn"
+            disabled={!audioBuffer}
+            aria-label="Next 20ms frame"
+            title="Step forward 1 frame (Right Arrow)"
+            onClick={() => stepFrame(1)}
+          >
+            <FrameForwardIcon size={16} />
+          </button>
+
+          <span className="timecode">
+            {formatTime(currentTime)} / {formatTime(duration)}s
+          </span>
+        </div>
+
+        <div className="dock-right">
+          <button
+            type="button"
+            className={`icon-btn dock-btn mobile-only ${mobileSheetOpen ? "is-active" : ""}`}
+            aria-label="Open export and visemes"
+            aria-expanded={mobileSheetOpen}
+            title="Export & visemes"
+            onClick={(e) => {
+              sheetTriggerRef.current = e.currentTarget;
+              setMobileSheetOpen((v) => !v);
+            }}
+          >
+            <DownloadIcon size={17} />
+          </button>
+        </div>
+      </footer>
+
+      {mobileSheetOpen && (
+        <div className="sheet-backdrop" onClick={closeSheet}>
+          <div
+            className="mobile-sheet"
+            role="dialog"
+            aria-label="Export and visemes"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sheet-head">
+              <span className="sheet-title">{sheetTitle}</span>
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                aria-label="Close panel"
+                onClick={closeSheet}
+              >
+                <CloseIcon size={16} />
+              </button>
+            </div>
+            <div className="sheet-body">{renderInspectorContent()}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

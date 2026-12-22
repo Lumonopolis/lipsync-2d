@@ -6,6 +6,7 @@ interface TimelineProps {
   cues: readonly LipSyncCue<RhubarbShape>[];
   duration: number;
   currentTime: number;
+  theme: "light" | "dark";
   onSeek: (timeSec: number) => void;
 }
 
@@ -21,7 +22,9 @@ const SHAPE_COLORS: Record<RhubarbShape, string> = {
   H: "#d65a8a",
 };
 
-export function Timeline({ peaks, cues, duration, currentTime, onSeek }: TimelineProps) {
+const PAD_X = 8;
+
+export function Timeline({ peaks, cues, duration, currentTime, theme, onSeek }: TimelineProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingRef = useRef(false);
 
@@ -29,7 +32,8 @@ export function Timeline({ peaks, cues, duration, currentTime, onSeek }: Timelin
     const canvas = canvasRef.current;
     if (!canvas || duration <= 0) return;
     const rect = canvas.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
+    const plotW = Math.max(1, rect.width - PAD_X * 2);
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left - PAD_X) / plotW));
     onSeek(ratio * duration);
   };
 
@@ -51,53 +55,45 @@ export function Timeline({ peaks, cues, duration, currentTime, onSeek }: Timelin
     const styles = getComputedStyle(document.documentElement);
     const waveColor = styles.getPropertyValue("--accent").trim() || "#2e6fa7";
     const gridColor = styles.getPropertyValue("--border-default").trim() || "#d6cfc3";
-    const textMuted = styles.getPropertyValue("--text-secondary").trim() || "#625a50";
     const playheadColor = styles.getPropertyValue("--error").trim() || "#c73737";
 
     ctx.clearRect(0, 0, width, height);
 
-    const waveHeight = height - 34;
-    const waveCenterY = waveHeight / 2;
+    const plotW = Math.max(1, width - PAD_X * 2);
+    const cueH = 22;
+    const cueTop = height - cueH - 4;
+    const waveHeight = cueTop - 6;
+    const waveCenterY = 4 + waveHeight / 2;
 
-    // Center axis
     ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, waveCenterY);
-    ctx.lineTo(width, waveCenterY);
+    ctx.moveTo(PAD_X, waveCenterY);
+    ctx.lineTo(PAD_X + plotW, waveCenterY);
     ctx.stroke();
 
-    // Waveform peaks
     if (peaks && peaks.length > 0) {
       ctx.fillStyle = waveColor;
       ctx.globalAlpha = 0.72;
       const barCount = peaks.length;
-      const step = width / barCount;
+      const step = plotW / barCount;
       for (let i = 0; i < barCount; i++) {
         const amp = Math.max(0.03, peaks[i] ?? 0);
-        const h = amp * (waveHeight - 12);
-        const x = i * step;
+        const h = amp * Math.max(8, waveHeight - 8);
+        const x = PAD_X + i * step;
         ctx.fillRect(x, waveCenterY - h / 2, Math.max(1, step - 0.5), h);
       }
       ctx.globalAlpha = 1;
-    } else {
-      ctx.fillStyle = textMuted;
-      ctx.font = "12px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("Load or drop an audio file to inspect waveform & mouth cues", width / 2, waveCenterY + 4);
     }
 
-    // Cue strip along bottom 30px
-    const cueTop = height - 30;
-    const cueH = 24;
     if (duration > 0 && cues.length > 0) {
       ctx.font = "bold 11px ui-monospace, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
       for (const cue of cues) {
-        const x0 = (cue.start / duration) * width;
-        const x1 = (cue.end / duration) * width;
+        const x0 = PAD_X + (cue.start / duration) * plotW;
+        const x1 = PAD_X + (cue.end / duration) * plotW;
         const w = Math.max(1, x1 - x0);
         ctx.fillStyle = SHAPE_COLORS[cue.value] ?? "#73706a";
         ctx.fillRect(x0, cueTop, Math.max(1, w - 1), cueH);
@@ -108,9 +104,8 @@ export function Timeline({ peaks, cues, duration, currentTime, onSeek }: Timelin
       }
     }
 
-    // Playhead
     if (duration > 0) {
-      const px = Math.min(width - 1, Math.max(1, (currentTime / duration) * width));
+      const px = PAD_X + Math.min(plotW, Math.max(0, (currentTime / duration) * plotW));
       ctx.strokeStyle = playheadColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -126,41 +121,38 @@ export function Timeline({ peaks, cues, duration, currentTime, onSeek }: Timelin
       ctx.closePath();
       ctx.fill();
     }
-  }, [peaks, cues, duration, currentTime]);
+  }, [peaks, cues, duration, currentTime, theme]);
 
   return (
-    <section className="panel" aria-label="Waveform and Cue Timeline">
-      <div className="panel-head">
-        <h2 className="panel-title">Timeline &amp; Rhubarb Cues</h2>
-        <span className="muted-note">
-          {cues.length > 0 ? `${cues.length} cues · 50 Hz` : "Space play/pause · ←/→ step frame"}
-        </span>
-      </div>
-
-      <div
-        className="timeline-canvas-wrap"
-        onPointerDown={(e) => {
-          draggingRef.current = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
+    <div
+      className="timeline-canvas-wrap"
+      role="slider"
+      aria-label="Audio timeline"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(duration * 100) / 100}
+      aria-valuenow={Math.round(currentTime * 100) / 100}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        draggingRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        seekFromClientX(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (draggingRef.current) {
           seekFromClientX(e.clientX);
-        }}
-        onPointerMove={(e) => {
-          if (draggingRef.current) {
-            seekFromClientX(e.clientX);
-          }
-        }}
-        onPointerUp={(e) => {
-          draggingRef.current = false;
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-        }}
-        onPointerCancel={() => {
-          draggingRef.current = false;
-        }}
-      >
-        <canvas ref={canvasRef} className="timeline-canvas" />
-      </div>
-    </section>
+        }
+      }}
+      onPointerUp={(e) => {
+        draggingRef.current = false;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      }}
+      onPointerCancel={() => {
+        draggingRef.current = false;
+      }}
+    >
+      <canvas ref={canvasRef} className="timeline-canvas" />
+    </div>
   );
 }
