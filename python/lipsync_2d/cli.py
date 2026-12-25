@@ -1,27 +1,64 @@
-"""Rhubarb-compatible CLI entrypoint for lipsync-2d."""
+"""Rhubarb-compatible CLI entrypoint (single-file + batch folder mode) for lipsync-2d."""
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
 from scipy.io import wavfile
 from scipy.signal import resample_poly
 
-from lipsync_2d.decode import decode_cues
+from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_cues
 from lipsync_2d.exporters import (
+    export_after_effects_jsx,
     export_blender_py,
     export_godot_tres,
     export_live2d_json,
+    export_moho_dat,
     export_rhubarb_json,
     export_rhubarb_tsv,
     export_rhubarb_xml,
+    export_spine_json,
+    export_unity_anim,
 )
-from lipsync_2d.features import SAMPLE_RATE, compute_frame_energy_db, extract_log_mel_np, normalize_speech_rms
+from lipsync_2d.features import (
+    SAMPLE_RATE,
+    DenoiseMode,
+    compute_frame_energy_db,
+    extract_robust_log_mel_np,
+    normalize_speech_rms,
+)
 
-SUPPORTED_FORMATS: tuple[str, ...] = ("json", "tsv", "xml", "live2d", "godot", "blender")
+SUPPORTED_FORMATS: tuple[str, ...] = (
+    "json",
+    "tsv",
+    "xml",
+    "dat",
+    "ae",
+    "spine",
+    "unity",
+    "live2d",
+    "godot",
+    "blender",
+)
+
+FORMAT_EXTENSIONS: dict[str, str] = {
+    "json": ".json",
+    "tsv": ".tsv",
+    "xml": ".xml",
+    "dat": ".dat",
+    "ae": ".jsx",
+    "spine": "_spine.json",
+    "unity": ".anim",
+    "live2d": "_live2d.json",
+    "godot": ".tres",
+    "blender": "_blender.py",
+}
 
 
 def _softmax(logits: np.ndarray, axis: int = -1) -> np.ndarray:
@@ -34,15 +71,17 @@ def load_wav_mono_16k(path: str | Path) -> tuple[np.ndarray, float]:
     """Load a WAV file as float32 mono 16 kHz waveform and return (audio, duration_s)."""
     sr, data = wavfile.read(str(path))
     arr = np.asarray(data)
-    if arr.ndim == 2:
-        arr = arr.mean(axis=1)
-
-    if np.issubdtype(arr.dtype, np.integer):
+    if arr.dtype == np.uint8:
+        wav = (arr.astype(np.float32) - 128.0) / 128.0
+    elif np.issubdtype(arr.dtype, np.integer):
         info = np.iinfo(arr.dtype)
         scale = float(max(abs(info.min), info.max))
         wav = arr.astype(np.float32) / scale
     else:
         wav = arr.astype(np.float32)
+
+    if wav.ndim == 2:
+        wav = wav.mean(axis=1, dtype=np.float32)
 
     duration = float(wav.shape[0]) / float(sr)
     if sr != SAMPLE_RATE:
@@ -51,22 +90,22 @@ def load_wav_mono_16k(path: str | Path) -> tuple[np.ndarray, float]:
     return wav, duration
 
 
-def run_inference(
-    model_path: str | Path,
-    mel: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Run offline ONNX or PyTorch checkpoint inference on [T_10ms, 80] Mel frames."""
+def _load_model_runner(model_path: str | Path):
+    """Load an ONNX or PyTorch model once and return a callable (mel -> (v15_logits, r9_logits, curves))."""
     path = Path(model_path)
     if not path.exists():
         raise FileNotFoundError(f"Model file not found: {path}")
 
-    mel_batch = mel[None, :, :].astype(np.float32)
     if path.suffix.lower() == ".onnx":
         import onnxruntime as ort
 
         session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-        v15_logits, r9_logits, curves = session.run(None, {"mel": mel_batch})
-        return _softmax(v15_logits[0]), _softmax(r9_logits[0]), curves[0]
+
+        def _run_onnx(mel: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            v15_logits, r9_logits, curves = session.run(None, {"mel": mel[None, :, :].astype(np.float32)})
+            return v15_logits[0], r9_logits[0], curves[0]
+
+        return _run_onnx
 
     if path.suffix.lower() in (".pt", ".pth"):
         import torch
@@ -77,21 +116,29 @@ def run_inference(
         state = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
         model = LipSyncStudent(cfg).eval()
         model.load_state_dict(state)
-        with torch.no_grad():
-            v15_logits, r9_logits, curves = model(torch.from_numpy(mel_batch))
-        return (
-            _softmax(v15_logits[0].numpy()),
-            _softmax(r9_logits[0].numpy()),
-            curves[0].numpy(),
-        )
+
+        def _run_torch(mel: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            with torch.no_grad():
+                v15_logits, r9_logits, curves = model(torch.from_numpy(mel[None, :, :].astype(np.float32)))
+            return v15_logits[0].numpy(), r9_logits[0].numpy(), curves[0].numpy()
+
+        return _run_torch
 
     raise ValueError(f"Unsupported model extension {path.suffix!r}; expected .onnx, .pt, or .pth")
 
 
+def run_inference(
+    model_path: str | Path,
+    mel: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Run offline ONNX or PyTorch checkpoint inference on [T_10ms, 80] Mel frames."""
+    runner = _load_model_runner(model_path)
+    v15_logits, r9_logits, curves = runner(mel)
+    return _softmax(v15_logits), _softmax(r9_logits), curves
+
+
 def resolve_model_path(model_arg: Path | None, repo_id: str, variant: str = "fp16") -> Path:
     """Resolve explicit --model path, LIPSYNC_2D_MODEL env var, or auto-download from HF Hub."""
-    import os
-
     if model_arg is not None:
         return model_arg
     env_path = os.environ.get("LIPSYNC_2D_MODEL")
@@ -110,12 +157,91 @@ def resolve_model_path(model_arg: Path | None, repo_id: str, variant: str = "fp1
         ) from exc
 
 
-def build_parser() -> argparse.ArgumentParser:
-    import os
+def _format_output(
+    fmt: str,
+    cues,
+    v15_probs: np.ndarray,
+    r9_probs: np.ndarray,
+    curves: np.ndarray,
+    sound_name: str,
+    duration: float,
+    fps: float,
+    dat_preston_blair: bool,
+) -> str:
+    stem = Path(sound_name).stem or "lipsync"
+    if fmt == "json":
+        return export_rhubarb_json(cues, sound_name, duration)
+    if fmt == "tsv":
+        return export_rhubarb_tsv(cues)
+    if fmt == "xml":
+        return export_rhubarb_xml(cues, sound_name, duration)
+    if fmt == "dat":
+        return export_moho_dat(cues, fps=fps, use_preston_blair=dat_preston_blair)
+    if fmt == "ae":
+        return export_after_effects_jsx(cues, fps=fps)
+    if fmt == "spine":
+        return export_spine_json(cues, animation_name=stem)
+    if fmt == "unity":
+        return export_unity_anim(cues, mouth_curves=curves, fps=fps, clip_name=stem)
+    if fmt == "live2d":
+        return export_live2d_json(v15_probs, r9_probs, curves)
+    if fmt == "godot":
+        return export_godot_tres(cues, mouth_curves=curves, anim_name=stem)
+    if fmt == "blender":
+        return export_blender_py(cues, viseme15_probs=v15_probs, mouth_curves=curves, fps=fps)
+    raise ValueError(f"Unsupported format: {fmt}")
 
+
+def _analyze_wav(
+    runner,
+    wav_path: Path,
+    denoise: DenoiseMode,
+    switch_penalty: float,
+    min_duration_ms: float,
+):
+    wav, duration = load_wav_mono_16k(wav_path)
+    wav_norm = normalize_speech_rms(wav)
+    robust = extract_robust_log_mel_np(wav_norm, denoise=denoise, norm="fixed", causal=True)
+    if robust.mel.shape[0] < 2:
+        empty_v15 = np.zeros((0, 15), dtype=np.float32)
+        empty_r9 = np.zeros((0, 9), dtype=np.float32)
+        empty_curves = np.zeros((0, 3), dtype=np.float32)
+        return [], empty_v15, empty_r9, empty_curves, duration, robust
+
+    rms_db = compute_frame_energy_db(wav_norm, frame_ms=20)
+    v15_logits, r9_logits, curves = runner(robust.mel)
+    n_frames = r9_logits.shape[0]
+    soft_aligned = robust.soft_non_speech[:n_frames]
+    hard_aligned = robust.hard_non_speech[:n_frames]
+    r9_adj = apply_noise_aware_silence_prior(
+        r9_logits,
+        denoise_strength=robust.denoise_strength,
+        soft_non_speech=soft_aligned,
+    )
+    v15_adj = apply_noise_aware_silence_prior(
+        v15_logits,
+        denoise_strength=robust.denoise_strength,
+        soft_non_speech=soft_aligned,
+    )
+    v15_probs = _softmax(v15_adj)
+    r9_probs = _softmax(r9_adj)
+    rms_aligned = rms_db[:n_frames] if rms_db.size > 0 else None
+    cues = decode_cues(
+        r9_probs,
+        switch_penalty=switch_penalty,
+        min_duration_ms=min_duration_ms,
+        audio_rms_db=rms_aligned,
+        hard_non_speech=hard_aligned,
+        denoise_strength=robust.denoise_strength,
+        total_duration=duration,
+    )
+    return cues, v15_probs, r9_probs, curves[:n_frames], duration, robust
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lipsync-2d",
-        description="Real-time multilingual 2D lip-sync and viseme generator.",
+        description="Real-time multilingual 2D lip-sync and viseme generator (or 'lipsync-2d batch ...').",
     )
     parser.add_argument("input_wav", type=Path, help="Input WAV audio file")
     parser.add_argument(
@@ -124,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="export_format",
         choices=SUPPORTED_FORMATS,
         default="json",
-        help="Output format (json, tsv, xml, live2d, godot, blender)",
+        help="Output format (json, tsv, xml, dat, ae, spine, unity, live2d, godot, blender)",
     )
     parser.add_argument("-o", "--output", type=Path, default=None, help="Output file path (default: stdout)")
     parser.add_argument(
@@ -146,15 +272,153 @@ def build_parser() -> argparse.ArgumentParser:
         default="fp16",
         help="Model precision to auto-download when --model is omitted",
     )
+    parser.add_argument(
+        "--denoise",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="Adaptive speech-band BGM/noise suppression (default: auto)",
+    )
     parser.add_argument("--switch-penalty", type=float, default=1.2, help="Viterbi transition switch penalty")
     parser.add_argument("--min-duration-ms", type=float, default=40.0, help="Minimum non-plosive cue duration (ms)")
-    parser.add_argument("--fps", type=float, default=24.0, help="Target scene FPS for Blender export")
+    parser.add_argument("--fps", type=float, default=24.0, help="Target scene FPS for DAT/AE/Unity/Blender exports")
+    parser.add_argument(
+        "--dat-preston-blair",
+        action="store_true",
+        help="Use Preston Blair phoneme names (rest, MBP, etc, E, AI, O, U, FV, L) for Moho/OpenToonz .dat export",
+    )
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
+def build_batch_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="lipsync-2d batch",
+        description="Batch-process a dialogue bank folder of WAV files with a single loaded ONNX model.",
+    )
+    parser.add_argument("input_dir", type=Path, help="Input directory containing .wav dialogue files")
+    parser.add_argument("-o", "--output-dir", type=Path, required=True, help="Output directory for exported files")
+    parser.add_argument(
+        "-f",
+        "--exportFormat",
+        dest="export_format",
+        choices=(*SUPPORTED_FORMATS, "all"),
+        default="json",
+        help="Export format or 'all' to emit every supported format per WAV",
+    )
+    parser.add_argument("-m", "--model", type=Path, default=None, help="Path to .onnx or .pt model")
+    parser.add_argument(
+        "--repo-id",
+        type=str,
+        default=os.environ.get("LIPSYNC_2D_HF_REPO", "Lumonopolis/lipsync-2d"),
+    )
+    parser.add_argument("--precision", choices=("fp16", "int8", "fp32"), default="fp16")
+    parser.add_argument("--denoise", choices=("auto", "on", "off"), default="auto")
+    parser.add_argument("--switch-penalty", type=float, default=1.2)
+    parser.add_argument("--min-duration-ms", type=float, default=40.0)
+    parser.add_argument("--fps", type=float, default=24.0)
+    parser.add_argument("--dat-preston-blair", action="store_true")
+    parser.add_argument("--recursive", action="store_true", help="Scan subdirectories recursively for .wav files")
+    return parser
+
+
+def _run_batch(argv: list[str]) -> int:
+    parser = build_batch_parser()
     args = parser.parse_args(argv)
+    if not args.input_dir.is_dir():
+        print(f"Error: input directory not found: {args.input_dir}", file=sys.stderr)
+        return 2
+
+    root_resolved = args.input_dir.resolve()
+    candidates = args.input_dir.rglob("*") if args.recursive else args.input_dir.iterdir()
+    wav_files = sorted(
+        p
+        for p in candidates
+        if p.is_file() and p.suffix.lower() == ".wav" and p.resolve().is_relative_to(root_resolved)
+    )
+    if not wav_files:
+        print(f"Error: no .wav files found in {args.input_dir}", file=sys.stderr)
+        return 2
+
+    formats = list(SUPPORTED_FORMATS) if args.export_format == "all" else [args.export_format]
+    try:
+        model_path = resolve_model_path(args.model, args.repo_id, args.precision)
+        runner = _load_model_runner(model_path)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    report_items: list[dict[str, object]] = []
+    t_batch = time.perf_counter()
+    failures = 0
+
+    for wav_path in wav_files:
+        rel = wav_path.relative_to(args.input_dir)
+        out_base_dir = args.output_dir / rel.parent
+        out_base_dir.mkdir(parents=True, exist_ok=True)
+        t0 = time.perf_counter()
+        try:
+            cues, v15_probs, r9_probs, curves, duration, robust = _analyze_wav(
+                runner,
+                wav_path,
+                denoise=args.denoise,
+                switch_penalty=args.switch_penalty,
+                min_duration_ms=args.min_duration_ms,
+            )
+            written: list[str] = []
+            for fmt in formats:
+                text = _format_output(
+                    fmt,
+                    cues,
+                    v15_probs,
+                    r9_probs,
+                    curves,
+                    wav_path.name,
+                    duration,
+                    args.fps,
+                    args.dat_preston_blair,
+                )
+                out_path = out_base_dir / f"{wav_path.stem}{FORMAT_EXTENSIONS[fmt]}"
+                out_path.write_text(text, encoding="utf-8")
+                written.append(str(out_path.relative_to(args.output_dir)))
+            report_items.append(
+                {
+                    "input": str(rel),
+                    "status": "ok",
+                    "duration_s": round(duration, 4),
+                    "cues": len(cues),
+                    "denoise_strength": round(robust.denoise_strength, 3),
+                    "clip_snr_db": round(robust.clip_snr_db, 2),
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                    "outputs": written,
+                }
+            )
+        except Exception as exc:
+            failures += 1
+            report_items.append({"input": str(rel), "status": "error", "error": str(exc)})
+
+    report = {
+        "input_dir": str(args.input_dir),
+        "output_dir": str(args.output_dir),
+        "formats": formats,
+        "denoise": args.denoise,
+        "fps": args.fps,
+        "total_files": len(wav_files),
+        "succeeded": len(wav_files) - failures,
+        "failed": failures,
+        "total_elapsed_ms": round((time.perf_counter() - t_batch) * 1000.0, 2),
+        "files": report_items,
+    }
+    (args.output_dir / "batch_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return 0 if failures == 0 else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "batch":
+        return _run_batch(raw_argv[1:])
+
+    parser = build_parser()
+    args = parser.parse_args(raw_argv)
 
     if not args.input_wav.exists():
         print(f"Error: input audio not found: {args.input_wav}", file=sys.stderr)
@@ -162,40 +426,25 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         model_path = resolve_model_path(args.model, args.repo_id, args.precision)
-        wav, duration = load_wav_mono_16k(args.input_wav)
-        wav_norm = normalize_speech_rms(wav)
-        mel = extract_log_mel_np(wav_norm, norm="fixed", causal=True)
-        rms_db = compute_frame_energy_db(wav_norm, frame_ms=20)
-        v15_probs, r9_probs, curves = run_inference(model_path, mel)
-        n_frames = min(r9_probs.shape[0], rms_db.shape[0]) if rms_db.size > 0 else r9_probs.shape[0]
-        rms_aligned = rms_db[:n_frames] if rms_db.size >= n_frames else None
-        cues = decode_cues(
-            r9_probs[:n_frames],
+        runner = _load_model_runner(model_path)
+        cues, v15_probs, r9_probs, curves, duration, _ = _analyze_wav(
+            runner,
+            args.input_wav,
+            denoise=args.denoise,
             switch_penalty=args.switch_penalty,
             min_duration_ms=args.min_duration_ms,
-            audio_rms_db=rms_aligned,
         )
-
-        fmt = args.export_format
-        if fmt == "json":
-            text = export_rhubarb_json(cues, args.input_wav.name, duration)
-        elif fmt == "tsv":
-            text = export_rhubarb_tsv(cues)
-        elif fmt == "xml":
-            text = export_rhubarb_xml(cues, args.input_wav.name, duration)
-        elif fmt == "live2d":
-            text = export_live2d_json(v15_probs[:n_frames], r9_probs[:n_frames], curves[:n_frames])
-        elif fmt == "godot":
-            text = export_godot_tres(cues, mouth_curves=curves[:n_frames])
-        elif fmt == "blender":
-            text = export_blender_py(
-                cues,
-                viseme15_probs=v15_probs[:n_frames],
-                mouth_curves=curves[:n_frames],
-                fps=args.fps,
-            )
-        else:
-            raise ValueError(f"Unsupported format: {fmt}")
+        text = _format_output(
+            args.export_format,
+            cues,
+            v15_probs,
+            r9_probs,
+            curves,
+            args.input_wav.name,
+            duration,
+            args.fps,
+            args.dat_preston_blair,
+        )
 
         if args.output is not None:
             args.output.parent.mkdir(parents=True, exist_ok=True)

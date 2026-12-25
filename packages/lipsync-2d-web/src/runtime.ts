@@ -15,8 +15,21 @@ import {
   type OculusViseme,
   type RhubarbShape,
 } from "./constants.js";
-import { decodeRhubarbCues, decodeVisemeCues, type ViterbiDecodeOptions } from "./decoder.js";
-import { computeFrameEnergyDb, LogMelExtractor, normalizeSpeechRms, resampleTo16kMono, StreamingMelExtractor, StreamingResampler } from "./mel.js";
+import {
+  applyNoiseAwareSilencePrior,
+  decodeRhubarbCues,
+  decodeVisemeCues,
+  type ViterbiDecodeOptions,
+} from "./decoder.js";
+import {
+  computeFrameEnergyDb,
+  LogMelExtractor,
+  normalizeSpeechRms,
+  resampleTo16kMono,
+  StreamingMelExtractor,
+  StreamingResampler,
+  type DenoiseMode,
+} from "./mel.js";
 
 export type InferenceBackend = "webgpu" | "wasm";
 
@@ -26,6 +39,10 @@ export interface LipSyncEngineOptions {
   numThreads?: number;
 }
 
+export interface AnalyzeOptions extends ViterbiDecodeOptions {
+  denoise?: DenoiseMode;
+}
+
 export interface AnalysisResult {
   frames: FramePrediction[];
   rhubarbCues: LipSyncCue<RhubarbShape>[];
@@ -33,6 +50,8 @@ export interface AnalysisResult {
   duration: number;
   backend: InferenceBackend;
   inferenceMs: number;
+  denoiseStrength: number;
+  clipSnrDb: number;
 }
 
 export interface StreamingMicHandle {
@@ -301,7 +320,7 @@ export class LipSyncEngine {
   async analyzeAudio(
     input: AudioBuffer | Float32Array | readonly Float32Array[],
     sampleRate = SAMPLE_RATE,
-    decodeOptions?: ViterbiDecodeOptions,
+    decodeOptions?: AnalyzeOptions,
   ): Promise<AnalysisResult> {
     if (!this.session) {
       throw new ModelNotLoadedError();
@@ -320,7 +339,8 @@ export class LipSyncEngine {
 
     const duration = pcm16k.length / SAMPLE_RATE;
     const pcmNorm = normalizeSpeechRms(pcm16k);
-    const mel = this.melExtractor.extract(pcmNorm, { causal: true, standardize: "fixed" });
+    const denoiseMode: DenoiseMode = decodeOptions?.denoise ?? "auto";
+    const mel = this.melExtractor.extractRobust(pcmNorm, denoiseMode, { causal: true, standardize: "fixed" });
     if (mel.frames < 2) {
       return {
         frames: [],
@@ -329,6 +349,8 @@ export class LipSyncEngine {
         duration,
         backend: this.backend,
         inferenceMs: 0,
+        denoiseStrength: mel.denoiseStrength,
+        clipSnrDb: mel.clipSnrDb,
       };
     }
 
@@ -360,9 +382,21 @@ export class LipSyncEngine {
     }
 
     const outFrames = Number(rTensor.dims[1] ?? 0);
-    const { frames, flatRhubarbProbs, flatVisemeProbs } = buildFramesFromOutputs(
-      vTensor.data as Float32Array,
+    const rLogitsAdj = applyNoiseAwareSilencePrior(
       rTensor.data as Float32Array,
+      RHUBARB_SHAPES.length,
+      mel.denoiseStrength,
+      mel.softNonSpeech,
+    );
+    const vLogitsAdj = applyNoiseAwareSilencePrior(
+      vTensor.data as Float32Array,
+      OCULUS_VISEMES.length,
+      mel.denoiseStrength,
+      mel.softNonSpeech,
+    );
+    const { frames, flatRhubarbProbs, flatVisemeProbs } = buildFramesFromOutputs(
+      vLogitsAdj,
+      rLogitsAdj,
       cTensor.data as Float32Array,
       outFrames,
     );
@@ -370,11 +404,15 @@ export class LipSyncEngine {
     const energyDb = computeFrameEnergyDb(pcmNorm);
     const rhubarbCues = decodeRhubarbCues(flatRhubarbProbs, {
       audioRmsDb: energyDb,
+      hardNonSpeech: mel.hardNonSpeech,
+      denoiseStrength: mel.denoiseStrength,
       ...decodeOptions,
       totalDurationSec: duration,
     });
     const visemeCues = decodeVisemeCues(flatVisemeProbs, {
       audioRmsDb: energyDb,
+      hardNonSpeech: mel.hardNonSpeech,
+      denoiseStrength: mel.denoiseStrength,
       ...decodeOptions,
       totalDurationSec: duration,
     });
@@ -386,6 +424,8 @@ export class LipSyncEngine {
       duration,
       backend: this.backend,
       inferenceMs,
+      denoiseStrength: mel.denoiseStrength,
+      clipSnrDb: mel.clipSnrDb,
     };
   }
 

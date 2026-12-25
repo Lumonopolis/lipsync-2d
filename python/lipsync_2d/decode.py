@@ -137,6 +137,26 @@ def _merge_short_segments(
     return out
 
 
+def apply_noise_aware_silence_prior(
+    logits: np.ndarray,
+    denoise_strength: float,
+    soft_non_speech: np.ndarray | None = None,
+    silence_idx: int = 0,
+    sil_bias: float = 0.35,
+    soft_penalty: float = 1.6,
+) -> np.ndarray:
+    """Apply dev-calibrated silence prior bias to class logits when noise/BGM suppression is active."""
+    out = np.asarray(logits, dtype=np.float64).copy()
+    if denoise_strength <= 0.01 or out.ndim != 2 or out.shape[0] == 0:
+        return out
+    out[:, silence_idx] += sil_bias * denoise_strength
+    if soft_non_speech is not None:
+        n = min(out.shape[0], int(len(soft_non_speech)))
+        mask = np.asarray(soft_non_speech[:n], dtype=bool)
+        out[:n][mask, silence_idx] += soft_penalty * denoise_strength
+    return out
+
+
 def decode_cues(
     probs: np.ndarray,
     labels: tuple[str, ...] = RHUBARB_SHAPES,
@@ -150,6 +170,9 @@ def decode_cues(
     sil_exit_prob: float = 0.45,
     audio_rms_db: np.ndarray | None = None,
     rms_silence_db: float = -52.0,
+    hard_non_speech: np.ndarray | None = None,
+    denoise_strength: float = 0.0,
+    total_duration: float | None = None,
 ) -> list[MouthCue]:
     """Decode 50 Hz class probabilities into jitter-free MouthCue intervals."""
     p = np.asarray(probs, dtype=np.float64)
@@ -158,12 +181,33 @@ def decode_cues(
     if p.shape[1] != len(labels):
         raise ValueError(f"Expected {len(labels)} classes, got {p.shape[1]}")
 
+    eff_rms = audio_rms_db
+    if hard_non_speech is not None and denoise_strength > 0.1:
+        n = p.shape[0]
+        base_rms = np.zeros(n, dtype=np.float32)
+        if eff_rms is not None:
+            r_arr = np.asarray(eff_rms, dtype=np.float32).reshape(-1)
+            k = min(n, r_arr.shape[0])
+            base_rms[:k] = r_arr[:k]
+        m = min(n, int(len(hard_non_speech)))
+        mask = np.asarray(hard_non_speech[:m], dtype=bool)
+        base_rms[:m][mask] = -80.0
+        eff_rms = base_rms
+
+    eff_switch = switch_penalty
+    eff_enter = sil_enter_prob
+    eff_exit = sil_exit_prob
+    if denoise_strength > 0.01:
+        eff_switch = switch_penalty + denoise_strength * (1.6 - 1.2)
+        eff_enter = sil_enter_prob + denoise_strength * (0.52 - 0.65)
+        eff_exit = sil_exit_prob + denoise_strength * (0.58 - 0.45)
+
     sil_mask = _apply_silence_hysteresis(
         p,
         silence_idx=silence_idx,
-        sil_enter_prob=sil_enter_prob,
-        sil_exit_prob=sil_exit_prob,
-        audio_rms_db=audio_rms_db,
+        sil_enter_prob=eff_enter,
+        sil_exit_prob=eff_exit,
+        audio_rms_db=eff_rms,
         rms_silence_db=rms_silence_db,
     )
 
@@ -176,7 +220,7 @@ def decode_cues(
         else:
             log_probs[t, silence_idx] = min(log_probs[t, silence_idx], -4.0)
 
-    path = _viterbi_smooth(log_probs, switch_penalty=switch_penalty)
+    path = _viterbi_smooth(log_probs, switch_penalty=eff_switch)
     min_frames = max(1, int(round((min_duration_ms / 1000.0) / frame_dt)))
     prot_frames = max(1, int(round((plosive_min_duration_ms / 1000.0) / frame_dt)))
     path = _merge_short_segments(
@@ -199,10 +243,13 @@ def decode_cues(
                 )
             )
             start = i
+    last_end = round(len(path) * frame_dt, 4)
+    if total_duration is not None and total_duration > start * frame_dt:
+        last_end = round(float(total_duration), 4)
     cues.append(
         MouthCue(
             start=round(start * frame_dt, 4),
-            end=round(len(path) * frame_dt, 4),
+            end=last_end,
             value=labels[int(path[start])],
         )
     )

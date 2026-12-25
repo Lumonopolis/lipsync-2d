@@ -19,6 +19,33 @@ export interface ViterbiDecodeOptions {
   audioRmsDb?: Float32Array;
   rmsSilenceDb?: number;
   totalDurationSec?: number;
+  hardNonSpeech?: Uint8Array;
+  denoiseStrength?: number;
+}
+
+/**
+ * Apply dev-calibrated silence prior bias to flattened [T * C] logits when noise/BGM suppression is active.
+ */
+export function applyNoiseAwareSilencePrior(
+  flatLogits: Float32Array,
+  numClasses: number,
+  denoiseStrength: number,
+  softNonSpeech?: Uint8Array,
+  silenceIndex = 0,
+  silBias = 0.35,
+  softPenalty = 1.6,
+): Float32Array {
+  const out = new Float32Array(flatLogits);
+  if (denoiseStrength <= 0.01 || numClasses <= 0) return out;
+  const numFrames = Math.floor(out.length / numClasses);
+  for (let t = 0; t < numFrames; t++) {
+    let add = silBias * denoiseStrength;
+    if (softNonSpeech && t < softNonSpeech.length && softNonSpeech[t] !== 0) {
+      add += softPenalty * denoiseStrength;
+    }
+    out[t * numClasses + silenceIndex] = out[t * numClasses + silenceIndex]! + add;
+  }
+  return out;
 }
 
 interface FrameRun {
@@ -119,14 +146,22 @@ export function decodeViterbiCues<T extends string>(
   }
 
   const frameDuration = options.frameDurationSec ?? FRAME_DURATION_SEC;
-  const switchPenalty = options.switchPenalty ?? 1.2;
+  const denoiseStrength = options.denoiseStrength ?? 0;
+  const baseSwitchPenalty = options.switchPenalty ?? 1.2;
+  const switchPenalty =
+    denoiseStrength > 0.01 ? baseSwitchPenalty + denoiseStrength * (1.6 - 1.2) : baseSwitchPenalty;
   const silenceIndex = options.silenceIndex ?? 0;
-  const enterSilenceThreshold = options.enterSilenceThreshold ?? 0.65;
-  const exitSilenceThreshold = options.exitSilenceThreshold ?? 0.45;
+  const baseEnter = options.enterSilenceThreshold ?? 0.65;
+  const baseExit = options.exitSilenceThreshold ?? 0.45;
+  const enterSilenceThreshold =
+    denoiseStrength > 0.01 ? baseEnter + denoiseStrength * (0.52 - 0.65) : baseEnter;
+  const exitSilenceThreshold =
+    denoiseStrength > 0.01 ? baseExit + denoiseStrength * (0.58 - 0.45) : baseExit;
   const minDurationFrames = Math.max(1, options.minDurationFrames ?? 2);
   const protectedClasses = new Set(options.protectedClasses ?? [1]);
   const protectedMinFrames = Math.max(1, options.protectedMinFrames ?? 1);
   const audioRmsDb = options.audioRmsDb;
+  const hardNonSpeech = options.hardNonSpeech;
   const rmsSilenceDb = options.rmsSilenceDb ?? -52.0;
 
   // Silence-gate hysteresis generates per-frame log-likelihoods matching Python decode.py.
@@ -137,8 +172,10 @@ export function decodeViterbiCues<T extends string>(
     const base = t * numClasses;
     const pSil = flatProbs[base + silenceIndex] ?? 0;
     const pSpeech = 1.0 - pSil;
+    const hardQuiet =
+      denoiseStrength > 0.1 && hardNonSpeech !== undefined && t < hardNonSpeech.length && hardNonSpeech[t] !== 0;
     const rmsQuiet =
-      audioRmsDb !== undefined && t < audioRmsDb.length && audioRmsDb[t]! < rmsSilenceDb;
+      hardQuiet || (audioRmsDb !== undefined && t < audioRmsDb.length && audioRmsDb[t]! < rmsSilenceDb);
 
     if (inSilence) {
       if (!rmsQuiet && pSpeech >= exitSilenceThreshold) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 from typing import Literal
 
@@ -26,11 +27,21 @@ AGC_MIN_SPEECH_RMS: float = 0.005
 AGC_MAX_GAIN: float = 10.0
 
 NormMode = Literal["fixed", "causal", "utterance", "none"]
+DenoiseMode = Literal["auto", "on", "off"]
+
+
+@dataclass(frozen=True)
+class RobustMelResult:
+    mel: np.ndarray
+    hard_non_speech: np.ndarray
+    soft_non_speech: np.ndarray
+    denoise_strength: float
+    clip_snr_db: float
 
 
 def normalize_speech_rms(wav: np.ndarray) -> np.ndarray:
     """Apply gentle speech-gated RMS normalization (-18 dBFS target, -46 dBFS gate)."""
-    x = np.asarray(wav, dtype=np.float32)
+    x = np.nan_to_num(np.asarray(wav, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
     if x.size == 0:
         return x
     rms = float(np.sqrt(np.mean(x * x, dtype=np.float64)))
@@ -146,7 +157,7 @@ def extract_log_mel_np(
     causal: bool = True,
 ) -> np.ndarray:
     """Compute [T_10ms, 80] Log-Mel spectrogram from 16 kHz mono float waveform in NumPy."""
-    wav = np.asarray(audio, dtype=np.float32).reshape(-1)
+    wav = np.nan_to_num(np.asarray(audio, dtype=np.float32).reshape(-1), nan=0.0, posinf=0.0, neginf=0.0)
     if wav.size == 0:
         return np.zeros((0, N_MELS), dtype=np.float32)
 
@@ -261,3 +272,229 @@ def compute_frame_energy_db(audio: np.ndarray, frame_ms: int = 20) -> np.ndarray
     trimmed = wav[: n_frames * hop].reshape(n_frames, hop)
     rms = np.sqrt(np.mean(trimmed ** 2, axis=1) + 1e-12)
     return (20.0 * np.log10(rms)).astype(np.float32)
+
+
+def _linear_quantile(vals: np.ndarray, q: float) -> float:
+    n = vals.size
+    if n == 0:
+        return 0.0
+    s = np.sort(vals.astype(np.float64))
+    pos = q * (n - 1)
+    lo = int(math.floor(pos))
+    hi = int(math.ceil(pos))
+    frac = pos - lo
+    return float(s[lo] * (1.0 - frac) + s[hi] * frac)
+
+
+def _smooth_11_edge(arr: np.ndarray) -> np.ndarray:
+    n = arr.size
+    if n == 0:
+        return arr.astype(np.float32)
+    out = np.empty(n, dtype=np.float32)
+    for t in range(n):
+        acc = 0.0
+        for d in range(-5, 6):
+            idx = 0 if t + d < 0 else (n - 1 if t + d >= n else t + d)
+            acc += float(arr[idx])
+        out[t] = acc / 11.0
+    return out
+
+
+def extract_robust_log_mel_np(
+    audio: np.ndarray,
+    denoise: DenoiseMode = "auto",
+    norm: NormMode = "fixed",
+    causal: bool = True,
+) -> RobustMelResult:
+    """Extract Log-Mel spectrogram with adaptive speech-band HPF + dual-floor Mel-Wiener suppressor.
+
+    Calibrated strictly on dev splits: leaves clean studio dialogue untouched (strength == 0 in
+    'auto' mode) while suppressing stationary noise and musical BGM jaw-flapping.
+    """
+    wav = np.nan_to_num(np.asarray(audio, dtype=np.float32).reshape(-1), nan=0.0, posinf=0.0, neginf=0.0)
+    if wav.size == 0:
+        return RobustMelResult(
+            mel=np.zeros((0, N_MELS), dtype=np.float32),
+            hard_non_speech=np.zeros((0,), dtype=bool),
+            soft_non_speech=np.zeros((0,), dtype=bool),
+            denoise_strength=0.0,
+            clip_snr_db=60.0,
+        )
+
+    if denoise == "off":
+        mel = extract_log_mel_np(wav, norm=norm, causal=causal)
+        n50 = mel.shape[0] // 2
+        return RobustMelResult(
+            mel=mel,
+            hard_non_speech=np.zeros((n50,), dtype=bool),
+            soft_non_speech=np.zeros((n50,), dtype=bool),
+            denoise_strength=0.0,
+            clip_snr_db=60.0,
+        )
+
+    if causal:
+        padded = np.pad(wav, (CAUSAL_LEFT_PAD, 0), mode="constant")
+    else:
+        padded = np.pad(wav, (N_FFT // 2, N_FFT // 2), mode="constant")
+    if padded.shape[0] < WIN_LENGTH:
+        return RobustMelResult(
+            mel=np.zeros((0, N_MELS), dtype=np.float32),
+            hard_non_speech=np.zeros((0,), dtype=bool),
+            soft_non_speech=np.zeros((0,), dtype=bool),
+            denoise_strength=0.0,
+            clip_snr_db=60.0,
+        )
+
+    n_t = 1 + (padded.shape[0] - WIN_LENGTH) // HOP_LENGTH
+    stride = padded.strides[0]
+    frames = np.lib.stride_tricks.as_strided(
+        padded, shape=(n_t, WIN_LENGTH), strides=(HOP_LENGTH * stride, stride)
+    ).copy()
+    frames *= build_hann_window(WIN_LENGTH)[None, :]
+    spec = np.fft.rfft(frames, n=N_FFT, axis=-1)
+    power = (spec.real ** 2 + spec.imag ** 2).astype(np.float32)
+
+    mel_fb = build_mel_filterbank()
+    n_freqs = N_FFT // 2 + 1
+    freqs = np.linspace(0.0, SAMPLE_RATE / 2.0, n_freqs, dtype=np.float64)
+    speech_bins = (freqs >= 250.0) & (freqs <= 3800.0)
+    sub_bins = (freqs >= 40.0) & (freqs < 220.0)
+    hp_mask = (np.clip((freqs - 95.0) / 75.0, 0.0, 1.0) ** 2).astype(np.float32)
+
+    mel_min = float(_hz_to_mel_slaney(F_MIN))
+    mel_max = float(_hz_to_mel_slaney(F_MAX))
+    mel_centers = np.array(
+        [_mel_to_hz_slaney(mel_min + (mel_max - mel_min) * (m + 1) / (N_MELS + 1)) for m in range(N_MELS)],
+        dtype=np.float64,
+    )
+    formant_mels = (mel_centers >= 250.0) & (mel_centers <= 3600.0)
+    n_formant = int(np.sum(formant_mels))
+    log_n_formant = math.log(float(n_formant))
+
+    raw_mel = (power @ mel_fb.T).astype(np.float32)
+    sb_pow = np.mean(power[:, speech_bins], axis=1, dtype=np.float64)
+    sub_pow = np.mean(power[:, sub_bins], axis=1, dtype=np.float64)
+    p_low = _linear_quantile(sb_pow, 0.15)
+    p_hi = _linear_quantile(sb_pow, 0.90)
+    clip_snr_db = 10.0 * math.log10((p_hi + 1e-12) / (p_low + 1e-12))
+
+    mel_sb = raw_mel[:, formant_mels].astype(np.float64) + 1e-12
+    mel_sb_sum = np.sum(mel_sb, axis=1, keepdims=True)
+    mel_p = mel_sb / mel_sb_sum
+    spec_ent = (-np.sum(mel_p * np.log(mel_p), axis=1) / log_n_formant).astype(np.float32)
+    sb_sub_db = (10.0 * np.log10((sb_pow + 1e-12) / (sub_pow + 1e-12))).astype(np.float32)
+    sb_log = np.log(np.mean(mel_sb, axis=1) + 1e-9)
+    flux_raw = np.abs(np.diff(sb_log, prepend=sb_log[0])).astype(np.float32)
+
+    flux_sm = _smooth_11_edge(flux_raw)
+    ent_sm = _smooth_11_edge(spec_ent)
+    sbs_sm = _smooth_11_edge(sb_sub_db)
+
+    sub_hard_db = -14.0
+    sub_extreme_db = -24.0
+    sub_bgm_10ms = (sbs_sm < sub_extreme_db) | ((sbs_sm < sub_hard_db + 1.0) & (flux_sm < 0.22))
+    if denoise == "on":
+        strength = 1.0
+    else:
+        snr_s = min(1.0, max(0.0, (25.0 - clip_snr_db) / 10.0))
+        act_indices = np.where(sb_pow > (p_hi * 0.10))[0]
+        if act_indices.size > 0:
+            bgm_hits = sub_bgm_10ms[act_indices] | (
+                (ent_sm[act_indices] < 0.36) & (flux_sm[act_indices] < 0.20)
+            )
+            bgm_frac = float(np.mean(bgm_hits))
+        else:
+            bgm_frac = 0.0
+        bgm_s = 0.0 if clip_snr_db >= 28.0 else min(1.0, max(0.0, (bgm_frac - 0.35) / 0.30))
+        strength = max(snr_s, bgm_s)
+
+    if strength > 0.01:
+        eff_hp = ((1.0 - strength) + strength * hp_mask).astype(np.float32)
+        mel_e = ((power * eff_hp[None, :]) @ mel_fb.T).astype(np.float32)
+
+        k_q = max(3, int(round(n_t * 0.18)))
+        k_q = min(k_q, n_t)
+        order = sorted(range(n_t), key=lambda t: (float(sb_pow[t]), t))[:k_q]
+        n_glob = np.array([_linear_quantile(mel_e[order, b], 0.5) for b in range(N_MELS)], dtype=np.float32)
+
+        if n_t >= 20:
+            step = 10
+            half_w = 40
+            n_loc = np.empty_like(mel_e)
+            for t0 in range(0, n_t, step):
+                lo = max(0, t0 - half_w)
+                hi = min(n_t, t0 + step + half_w)
+                t_end = min(n_t, t0 + step)
+                q_row = np.array([_linear_quantile(mel_e[lo:hi, b], 0.18) for b in range(N_MELS)], dtype=np.float32)
+                n_loc[t0:t_end] = q_row[None, :]
+            noise_mel = np.maximum(n_glob[None, :], 0.35 * n_loc)
+        else:
+            noise_mel = n_glob[None, :]
+
+        m_sm = mel_e.copy()
+        if n_t >= 3:
+            m_sm[1:-1] = 0.25 * mel_e[:-2] + 0.50 * mel_e[1:-1] + 0.25 * mel_e[2:]
+        gain = np.clip(1.0 - 0.90 * (noise_mel / (m_sm + 1e-12)), 0.16, 1.0).astype(np.float32)
+        eff_g = ((1.0 - strength) + strength * gain).astype(np.float32)
+        clean_mel = (mel_e * eff_g).astype(np.float32)
+
+        speech_like = (~sub_bgm_10ms) & (ent_sm >= 0.36) & (ent_sm <= 0.87)
+        if int(np.sum(speech_like)) >= max(5, int(0.08 * n_t)) and clip_snr_db > 3.5:
+            raw_hi = _linear_quantile(np.mean(raw_mel[speech_like][:, formant_mels], axis=1), 0.90)
+            cln_hi = _linear_quantile(np.mean(clean_mel[speech_like][:, formant_mels], axis=1), 0.90)
+            if cln_hi > 1e-10:
+                scale = min(2.8, max(1.0, max(raw_hi, 0.030) / cln_hi))
+                clean_mel = (clean_mel * (1.0 + strength * (scale - 1.0))).astype(np.float32)
+    else:
+        clean_mel = raw_mel
+
+    log_mel = np.log(np.maximum(clean_mel, 0.0) + LOG_EPS).astype(np.float32)
+    if norm == "none":
+        out_mel = log_mel
+    elif norm == "fixed":
+        out_mel = ((log_mel - DEFAULT_MEL_MEAN) / DEFAULT_MEL_STD).astype(np.float32)
+    elif norm == "utterance":
+        mean = log_mel.mean(axis=0, keepdims=True)
+        std = np.maximum(log_mel.std(axis=0, keepdims=True), 1e-4)
+        out_mel = ((log_mel - mean) / std).astype(np.float32)
+    elif norm == "causal":
+        out_mel = _causal_ema_normalize_np(log_mel)
+    else:
+        raise ValueError(f"Unsupported norm mode: {norm!r}")
+
+    n50 = n_t // 2
+    hard_ns = np.zeros((n50,), dtype=bool)
+    soft_ns = np.zeros((n50,), dtype=bool)
+    if strength > 0.1 and n50 > 0:
+        sb50 = 0.5 * (sb_pow[: 2 * n50 : 2] + sb_pow[1 : 2 * n50 : 2])
+        rel_db = (10.0 * np.log10((sb50 + 1e-12) / (p_low + 1e-12))).astype(np.float32)
+        syl_prom = np.empty(n50, dtype=np.float32)
+        for t in range(n50):
+            mx = -1e9
+            for d in range(-2, 3):
+                idx = 0 if t + d < 0 else (n50 - 1 if t + d >= n50 else t + d)
+                if rel_db[idx] > mx:
+                    mx = float(rel_db[idx])
+            syl_prom[t] = mx
+        ent50 = 0.5 * (ent_sm[: 2 * n50 : 2] + ent_sm[1 : 2 * n50 : 2])
+        flx50 = 0.5 * (flux_sm[: 2 * n50 : 2] + flux_sm[1 : 2 * n50 : 2])
+        sbs50 = 0.5 * (sbs_sm[: 2 * n50 : 2] + sbs_sm[1 : 2 * n50 : 2])
+        hard_ns = (
+            (sbs50 < sub_extreme_db)
+            | ((sbs50 < sub_hard_db) & (flx50 < 0.22))
+            | ((ent50 < 0.36) & (flx50 < 0.20))
+            | ((ent50 > 0.87) & (flx50 < 0.20))
+        )
+        soft_ns = (
+            (syl_prom < 4.0 * strength)
+            | (sbs50 < sub_extreme_db + 2.0)
+            | ((sbs50 < sub_hard_db + 3.0) & (flx50 < 0.22))
+        )
+
+    return RobustMelResult(
+        mel=out_mel,
+        hard_non_speech=hard_ns,
+        soft_non_speech=soft_ns,
+        denoise_strength=float(strength),
+        clip_snr_db=float(clip_snr_db),
+    )

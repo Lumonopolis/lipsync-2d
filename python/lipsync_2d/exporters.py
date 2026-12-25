@@ -1,14 +1,39 @@
-"""Exporters for Rhubarb (JSON/TSV/XML), Live2D/VTube/ARKit, Godot 4, and Blender."""
+"""Exporters for Rhubarb, Moho/OpenToonz, After Effects, Spine 2D, Unity, Live2D, Godot 4, and Blender."""
 
 from __future__ import annotations
 
 import json
+import math
 from xml.sax.saxutils import escape
 
 import numpy as np
 
 from lipsync_2d.decode import MouthCue
 from lipsync_2d.visemes import OCULUS_VISEMES, RHUBARB_SHAPES
+
+PRESTON_BLAIR_MAP: dict[str, str] = {
+    "X": "rest",
+    "A": "MBP",
+    "B": "etc",
+    "C": "E",
+    "D": "AI",
+    "E": "O",
+    "F": "U",
+    "G": "FV",
+    "H": "L",
+}
+
+
+def _yaml_quote(value: str) -> str:
+    """Serialize a scalar as a safe double-quoted YAML 1.1 string (prevents injection/syntax errors)."""
+    return json.dumps(str(value))
+
+
+def _validate_fps(fps: float) -> float:
+    val = float(fps)
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError(f"fps must be finite and positive, got {fps}")
+    return val
 
 
 def export_rhubarb_json(
@@ -129,19 +154,19 @@ def export_godot_tres(
 
     cue_times = ", ".join(f"{c.start:.4f}" for c in cues)
     cue_trans = ", ".join("1" for _ in cues)
-    cue_vals = ", ".join(f'"{c.value}"' for c in cues)
+    cue_vals = ", ".join(json.dumps(str(c.value)) for c in cues)
 
     tracks = [
         f'[gd_resource type="Animation" format=3]',
         "",
         "[resource]",
-        f'resource_name = "{anim_name}"',
+        f"resource_name = {json.dumps(str(anim_name))}",
         f"length = {duration:.4f}",
         "step = 0.02",
         "tracks/0/type = \"value\"",
         "tracks/0/imported = false",
         "tracks/0/enabled = true",
-        f'tracks/0/path = NodePath("{node_path}:rhubarb_viseme")',
+        f'tracks/0/path = NodePath({json.dumps(f"{node_path}:rhubarb_viseme")})',
         "tracks/0/interp = 0",
         "tracks/0/loop_wrap = true",
         "tracks/0/keys = {",
@@ -164,7 +189,7 @@ def export_godot_tres(
                     f'tracks/{t_idx}/type = "value"',
                     f"tracks/{t_idx}/imported = false",
                     f"tracks/{t_idx}/enabled = true",
-                    f'tracks/{t_idx}/path = NodePath("{node_path}:{prop}")',
+                    f'tracks/{t_idx}/path = NodePath({json.dumps(f"{node_path}:{prop}")})',
                     f"tracks/{t_idx}/interp = 1",
                     f"tracks/{t_idx}/loop_wrap = true",
                     f"tracks/{t_idx}/keys = {{",
@@ -188,6 +213,7 @@ def export_blender_py(
     object_name: str = "CharacterHead",
 ) -> str:
     """Generate a self-contained Blender Python keyframe script."""
+    fps = _validate_fps(fps)
     cue_data = [(round(c.start, 4), c.value) for c in cues]
     lines = [
         "import bpy",
@@ -266,6 +292,295 @@ def export_blender_py(
             "            if name in shape_keys:",
             "                shape_keys[name].value = w",
             "                shape_keys[name].keyframe_insert(data_path='value', frame=frame)",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+def export_moho_dat(
+    cues: list[MouthCue],
+    fps: float = 24.0,
+    use_preston_blair: bool = False,
+) -> str:
+    """Format cues as a Moho / OpenToonz / Tahoma2D switch-layer .dat file."""
+    fps = _validate_fps(fps)
+    frame_map: dict[int, str] = {}
+    for c in cues:
+        frame = max(1, int(round(float(c.start) * float(fps))) + 1)
+        label = PRESTON_BLAIR_MAP.get(c.value, c.value) if use_preston_blair else c.value
+        frame_map[frame] = label
+
+    lines = ["MohoSwitch1"]
+    last_label: str | None = None
+    for frame in sorted(frame_map.keys()):
+        label = frame_map[frame]
+        if label == last_label:
+            continue
+        lines.append(f"{frame} {label}")
+        last_label = label
+    return "\n".join(lines) + "\n"
+
+
+def export_after_effects_jsx(
+    cues: list[MouthCue],
+    fps: float = 24.0,
+    layer_name: str = "Mouth",
+    add_markers: bool = True,
+) -> str:
+    """Generate a strictly ES3 Adobe After Effects ExtendScript (.jsx) applying HOLD Time Remap + markers."""
+    fps = _validate_fps(fps)
+    shape_to_idx = {s: i for i, s in enumerate(RHUBARB_SHAPES)}
+    cue_rows = [
+        f"    [{round(float(c.start), 4)}, {round(float(c.end), 4)}, {shape_to_idx.get(c.value, 0)}, {json.dumps(c.value)}]"
+        for c in cues
+    ]
+    cues_js = ",\n".join(cue_rows)
+    lines = [
+        "// LipSync 2D - Adobe After Effects ExtendScript (ES3)",
+        "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)",
+        "// then run File -> Scripts -> Run Script File...",
+        "(function () {",
+        f"  var TARGET_LAYER_NAME = {json.dumps(str(layer_name))};",
+        f"  var SOURCE_FPS = {round(float(fps), 4)};",
+        f"  var ADD_MARKERS = {'true' if add_markers else 'false'};",
+        "  var CUES = [",
+        cues_js,
+        "  ];",
+        "",
+        "  var comp = app.project ? app.project.activeItem : null;",
+        "  if (!comp || !(comp instanceof CompItem)) {",
+        '    alert("LipSync 2D: Open a composition before running this script.");',
+        "    return;",
+        "  }",
+        "  var layer = comp.selectedLayers.length > 0 ? comp.selectedLayers[0] : comp.layer(TARGET_LAYER_NAME);",
+        "  if (!layer) {",
+        '    alert("LipSync 2D: Select a mouth layer or name a layer \\"" + TARGET_LAYER_NAME + "\\".");',
+        "    return;",
+        "  }",
+        "",
+        '  app.beginUndoGroup("LipSync 2D Keyframes");',
+        "  try {",
+        "    var startOffset = layer.startTime || 0;",
+        "    var rate = (layer.source && layer.source.frameRate > 0) ? layer.source.frameRate : (comp.frameRate > 0 ? comp.frameRate : SOURCE_FPS);",
+        "    if (layer.canSetTimeRemapEnabled) {",
+        "      layer.timeRemapEnabled = true;",
+        '      var tr = layer.property("ADBE Time Remapping");',
+        "      if (tr) {",
+        "        while (tr.numKeys > 0) {",
+        "          tr.removeKey(tr.numKeys);",
+        "        }",
+        "        for (var i = 0; i < CUES.length; i++) {",
+        "          var t = startOffset + CUES[i][0];",
+        "          var frameSec = CUES[i][2] / rate;",
+        "          var kIdx = tr.addKey(t);",
+        "          tr.setValueAtKey(kIdx, frameSec);",
+        "          tr.setInterpolationTypeAtKey(kIdx, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.HOLD);",
+        "        }",
+        "      }",
+        "    }",
+        "    if (ADD_MARKERS) {",
+        '      var markerProp = layer.property("ADBE Marker");',
+        "      if (markerProp) {",
+        "        for (var m = 0; m < CUES.length; m++) {",
+        "          var mv = new MarkerValue(CUES[m][3]);",
+        "          mv.duration = Math.max(0, CUES[m][1] - CUES[m][0]);",
+        "          markerProp.setValueAtTime(startOffset + CUES[m][0], mv);",
+        "        }",
+        "      }",
+        "    }",
+        "  } finally {",
+        "    app.endUndoGroup();",
+        "  }",
+        "})();",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def export_spine_json(
+    cues: list[MouthCue],
+    animation_name: str = "lipsync",
+    slot_name: str = "mouth",
+    attachment_prefix: str = "mouth_",
+    spine_version: str = "4.2.00",
+) -> str:
+    """Export cues as a Spine 2D 4.x JSON skeleton + slot attachment timeline."""
+    attachments_skin = {
+        f"{attachment_prefix}{shape}": {"width": 256, "height": 256}
+        for shape in RHUBARB_SHAPES
+    }
+    timeline = [
+        {"time": round(float(c.start), 4), "name": f"{attachment_prefix}{c.value}"}
+        for c in cues
+    ]
+    payload = {
+        "skeleton": {
+            "hash": "lipsync-2d",
+            "spine": spine_version,
+            "width": 256,
+            "height": 256,
+            "images": "./mouths/",
+        },
+        "bones": [
+            {"name": "root"},
+            {"name": slot_name, "parent": "root"},
+        ],
+        "slots": [
+            {
+                "name": slot_name,
+                "bone": slot_name,
+                "attachment": f"{attachment_prefix}X",
+            }
+        ],
+        "skins": [
+            {
+                "name": "default",
+                "attachments": {
+                    slot_name: attachments_skin,
+                },
+            }
+        ],
+        "animations": {
+            animation_name: {
+                "slots": {
+                    slot_name: {
+                        "attachment": timeline,
+                    }
+                }
+            }
+        },
+    }
+    return json.dumps(payload, indent=2) + "\n"
+
+
+def _unity_float_curve_yaml(
+    attribute: str,
+    path: str,
+    keys: list[tuple[float, float]],
+    stepped: bool = False,
+) -> list[str]:
+    slope = "Infinity" if stepped else "0"
+    tmode = 103 if stepped else 0
+    lines = [
+        "  - serializedVersion: 2",
+        "    curve:",
+        "      serializedVersion: 2",
+        "      m_Curve:",
+    ]
+    for t_sec, val in keys:
+        lines.extend(
+            [
+                "      - serializedVersion: 3",
+                f"        time: {round(float(t_sec), 4)}",
+                f"        value: {round(float(val), 4)}",
+                f"        inSlope: {slope}",
+                f"        outSlope: {slope}",
+                f"        tangentMode: {tmode}",
+                "        weightedMode: 0",
+                "        inWeight: 0",
+                "        outWeight: 0",
+            ]
+        )
+    lines.extend(
+        [
+            "      m_PreInfinity: 2",
+            "      m_PostInfinity: 2",
+            "      m_RotationOrder: 4",
+            f"    attribute: {_yaml_quote(attribute)}",
+            f"    path: {_yaml_quote(path)}",
+            "    classID: 114",
+            "    script: {fileID: 0}",
+            "    flags: 0",
+        ]
+    )
+    return lines
+
+
+def export_unity_anim(
+    cues: list[MouthCue],
+    mouth_curves: np.ndarray | None = None,
+    frame_dt: float = 0.02,
+    fps: float = 50.0,
+    clip_name: str = "lipsync",
+    object_path: str = "Mouth",
+) -> str:
+    """Export cues and optional continuous mouth curves as a Unity AnimationClip (.anim) YAML asset."""
+    fps = _validate_fps(fps)
+    shape_to_idx = {s: i for i, s in enumerate(RHUBARB_SHAPES)}
+    duration = cues[-1].end if cues else 0.0
+    if mouth_curves is not None and len(mouth_curves) > 0:
+        duration = max(duration, len(mouth_curves) * frame_dt)
+
+    viseme_keys = [(float(c.start), float(shape_to_idx.get(c.value, 0))) for c in cues]
+    if cues and duration > cues[-1].start:
+        viseme_keys.append((float(duration), float(shape_to_idx.get(cues[-1].value, 0))))
+    if not viseme_keys:
+        viseme_keys = [(0.0, 0.0)]
+
+    lines = [
+        "%YAML 1.1",
+        "%TAG !u! tag:unity3d.com,2011:",
+        "--- !u!74 &7400000",
+        "AnimationClip:",
+        "  m_ObjectHideFlags: 0",
+        "  m_CorrespondingSourceObject: {fileID: 0}",
+        "  m_PrefabInstance: {fileID: 0}",
+        "  m_PrefabAsset: {fileID: 0}",
+        f"  m_Name: {_yaml_quote(clip_name)}",
+        "  serializedVersion: 7",
+        "  m_Legacy: 0",
+        "  m_Compressed: 0",
+        "  m_UseHighQualityCurve: 1",
+        "  m_RotationCurves: []",
+        "  m_CompressedRotationCurves: []",
+        "  m_EulerCurves: []",
+        "  m_PositionCurves: []",
+        "  m_ScaleCurves: []",
+        "  m_FloatCurves:",
+    ]
+    lines.extend(_unity_float_curve_yaml("rhubarbViseme", object_path, viseme_keys, stepped=True))
+
+    if mouth_curves is not None and len(mouth_curves) > 0:
+        arr = np.asarray(mouth_curves, dtype=np.float32)
+        for col, attr in enumerate(("jawOpen", "lipRound", "lipClose")):
+            keys = [(i * frame_dt, float(np.clip(arr[i, col], 0.0, 1.0))) for i in range(arr.shape[0])]
+            lines.extend(_unity_float_curve_yaml(attr, object_path, keys, stepped=False))
+
+    lines.extend(
+        [
+            "  m_PPtrCurves: []",
+            f"  m_SampleRate: {round(float(fps), 4)}",
+            "  m_WrapMode: 0",
+            "  m_Bounds:",
+            "    m_Center: {x: 0, y: 0, z: 0}",
+            "    m_Extent: {x: 0, y: 0, z: 0}",
+            "  m_ClipBindingConstant:",
+            "    genericBindings: []",
+            "    pptrCurveMapping: []",
+            "  m_AnimationClipSettings:",
+            "    serializedVersion: 2",
+            "    m_AdditiveReferencePoseClip: {fileID: 0}",
+            "    m_AdditiveReferencePoseTime: 0",
+            "    m_StartTime: 0",
+            f"    m_StopTime: {round(float(duration), 4)}",
+            "    m_OrientationOffsetY: 0",
+            "    m_Level: 0",
+            "    m_CycleOffset: 0",
+            "    m_HasAdditiveReferencePose: 0",
+            "    m_LoopTime: 0",
+            "    m_LoopBlend: 0",
+            "    m_LoopBlendOrientation: 0",
+            "    m_LoopBlendPositionY: 0",
+            "    m_LoopBlendPositionXZ: 0",
+            "    m_KeepOriginalOrientation: 0",
+            "    m_KeepOriginalPositionY: 1",
+            "    m_KeepOriginalPositionXZ: 0",
+            "    m_HeightFromFeet: 0",
+            "    m_Mirror: 0",
+            "  m_EditorCurves: []",
+            "  m_EulerEditorCurves: []",
+            "  m_HasGenericRootTransform: 0",
+            "  m_HasMotionFloatCurves: 0",
+            "  m_Events: []",
         ]
     )
     return "\n".join(lines) + "\n"

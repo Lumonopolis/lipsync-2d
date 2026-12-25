@@ -1,6 +1,6 @@
 # lipsync-2d Benchmarks, Architecture & Verification
 
-Full evaluation reports, architecture specs, latency/parity measurements, and DCC import verification for `lipsync-2d`.
+Full evaluation reports, architecture specs, noisy/BGM robustness benchmarks, latency/parity measurements, and DCC import verification for `lipsync-2d`.
 
 ## 1. Head-to-Head on Human-Annotated TIMIT Phonemes (Zero Teacher Overlap)
 
@@ -41,25 +41,51 @@ Per-language 9-Rhubarb Macro-F1 (official speaker-disjoint `test` splits):
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Macro-F1** | **0.791** | **0.756** | **0.702** | **0.683** | **0.672** | **0.668** | **0.611** |
 
-## 3. ONNX Footprint, Latency & Python ↔ TypeScript Parity
+## 3. Adaptive Noisy & BGM Dialogue Robustness (`--denoise auto | on | off`)
+
+Calibrated strictly on a disjoint `30`-speaker `dev` split with `pink_hvac`, OpenAIR `flute`, and `tuba` distractors, then evaluated untouched on the strictly disjoint `60`-speaker held-out `test` split with unseen `cafe_ambient`, `drums`, `trumpet`, and `viola` beds (see [eval/bench_noisy_bgm.py](eval/bench_noisy_bgm.py) and [eval/results_noisy_bgm.json](eval/results_noisy_bgm.json)):
+
+| Split / Condition | `off` (F1 / Sil-FP) | `auto` (F1 / Sil-FP) | `on` (F1 / Sil-FP) | Notes |
+| --- | ---: | ---: | ---: | --- |
+| **Clean TIMIT (all 90 spk)** | `0.6157` | **`0.6157`** (`0.0000` Δ) | — | Zero regression (`strength = 0`) |
+| **Dev (30 spk) · `+10 dB`** | `0.5111` / `25.5%` | **`0.5156` / `19.3%`** | `0.5145` / **`11.1%`** | `-24%` to `-56%` jaw-flap FP |
+| **Dev (30 spk) · `+5 dB`** | `0.4713` / `29.4%` | **`0.4801` / `17.5%`** | **`0.4835` / `14.1%`** | MAE `42.8 → 41.5 / 41.1 ms` |
+| **Dev (30 spk) · `0 dB`** | `0.4276` / `33.3%` | `0.4274` / **`19.2%`** | `0.4256` / **`16.3%`** | `-42%` to `-51%` jaw-flap FP |
+| **Dev Pure BGM FP** | `49.3%` | **`26.7%`** | **`24.7%`** | `pink_hvac 14.7→2.7%`, `flute 39.3→10.0%`, `tuba 94.0→67.3%` (`auto`) / `61.3%` (`on`) |
+| **Held-Out Test (60 spk) · Clean** | `0.6331` / `6.0%` | **`0.6331` / `6.0%`** | `0.6181` / `5.6%` | Zero regression on clean speech |
+| **Held-Out Test · `+10 dB`** | `0.5203` / `26.3%` | **`0.5203` / `23.1%`** | `0.5181` / **`17.5%`** | `-12%` (`auto`) / `-33%` (`on`) Sil-FP |
+| **Held-Out Test · `+5 dB`** | `0.4814` / `30.0%` | `0.4793` / **`24.4%`** | `0.4665` / **`21.0%`** | MAE `42.6 → 40.9 / 40.4 ms` |
+| **Held-Out Test · `0 dB`** | `0.4255` / `30.9%` | **`0.4309` / `25.6%`** | `0.4243` / **`22.7%`** | `+0.54 pts` F1, `-17%` / `-26%` Sil-FP |
+| **Held-Out Pure BGM FP** | `29.8%` | `30.2%` | **`23.5%`** | `on` only: `drums 4.7→0.0%`, `trumpet 26.0→18.0%`, `viola 88.7→74.7%` (`auto` unchanged; `cafe 0.0→1.3%`) |
+
+Clean studio LibriSpeech male English (`30.3–47.0 dB` SNR), Japanese (`30.6 dB`), and Spanish (`29.6 dB`) samples all evaluate `denoise_strength = 0.000` in `auto` mode (100% identical cues to `off`). Honest limit: pitched bowed strings (`viola`) overlapping 250–3600 Hz human formants remain difficult for zero-ML spectral filters compared to stationary noise, percussion, flute, or sub-bass beds.
+
+## 4. ONNX Footprint, Latency & Python ↔ TypeScript Parity
 
 | Variant | Size | CPU Latency (ms / 20 ms frame) | Py ↔ TS Argmax Match (Max Logit Diff) |
 | --- | ---: | ---: | ---: |
-| `offline_fp32` | 13.05 MB | 0.164 ms | 100.0% (`5.25e-6`) |
-| `streaming_fp32` | 13.03 MB | 2.318 ms | 100.0% (`5.60e-6`) |
+| `offline_fp32` | 13.05 MB | 0.164 ms | 100.0% (`6.91e-6`) |
+| `streaming_fp32` | 13.03 MB | 2.318 ms | 100.0% (`6.68e-6`) |
 | **`offline_fp16`** | **6.55 MB** | **0.121 ms** | **100.0%** (`5.13e-3` FP16 ULP) |
 | **`streaming_fp16`** | **6.54 MB** | **1.851 ms** | **100.0%** (`7.03e-3` FP16 ULP) |
 | `offline_int8` | 3.57 MB | 0.088 ms | — |
 | `streaming_int8` | 3.55 MB | 1.099 ms | — |
 
 - **48 kHz WASM Streaming Latency (`eval/bench_web_streaming.mjs`):** `1.21–1.82 ms` mean / `1.53–2.70 ms` p95 per 20 ms frame (**`11–16.6×` real-time**) on continuous 128-sample AudioWorklet chunks using `streaming_fp16`.
-- **Frontend Parity (`features.py` ↔ `mel.ts`):** Clip-level speech-gated RMS normalization **`2.98e-8`** max abs diff; 80-bin causal Slaney Log-Mel **`4.53e-6`** max abs diff.
+- **Frontend & Robust Denoise Parity (`features.py` ↔ `mel.ts`):** Speech-gated RMS norm `3.73e-9`, causal Slaney Log-Mel `3.58e-6`, adaptive robust Mel `3.58e-7` max abs diff, `100.0%` hard/soft mask match, and `100.0%` exact Viterbi cue match across Python and TypeScript.
 
-## 4. Architecture & DCC Verification
+## 5. Architecture & 11-Format Production DCC Verification
 
-- **Frontend (`python/lipsync_2d/features.py` & `packages/lipsync-2d-web/src/mel.ts`):** Clip-level speech-gated RMS normalization (`-18 dBFS` target above `-46 dBFS` gate, `+20 dB` max cap) → causal 16 kHz mono 80-bin Slaney Log-Mel spectrogram (25 ms periodic Hann window, 10 ms hop, 512 FFT, 64–7800 Hz, fixed scaling `(logMel + 6.0) / 4.0`).
+- **Frontend (`python/lipsync_2d/features.py` & `packages/lipsync-2d-web/src/mel.ts`):** Speech-gated RMS normalization (`-18 dBFS` above `-46 dBFS`, `+20 dB` max cap) → adaptive HPF (`95–170 Hz`) + dual-floor Mel-Wiener suppressor (`denoise="auto"|"on"|"off"`) → causal 16 kHz mono 80-bin Slaney Log-Mel spectrogram (`25 ms` periodic Hann, `10 ms` hop, 512 FFT, `64–7800 Hz`, `(logMel + 6.0) / 4.0`).
 - **Student (`python/lipsync_2d/model.py`):** 10-block Pure Causal ConvNeXt-TCN (`3.41M` params, `channels=288`, `kernel_size=5`, `dilations=(1,2,4,8,16,1,2,4,8,16)`, 5.0 s receptive field, `40 ms` bounded lookahead, zero GRU ops). Outputs 50 Hz predictions for 15 Oculus visemes, 9 Rhubarb shapes (`X, A–H`), and 3 continuous mouth curves (`jawOpen`, `lipRound`, `lipClose`).
-- **Real DCC Headless Import Verification (`eval/verify_dcc_imports.py`):** Both Python and TypeScript Blender `.py` exporters (including Blender 5.x Slotted Actions) and Godot 4 `.tres` exporters pass headless import execution in **Blender 5.2.1 LTS** and **Godot 4.7.2**.
+- **Headless & Parser Verification (`eval/verify_dcc_imports.py` + `eval/verify_studio_v2.py`):**
+  - **Blender 5.2 LTS:** headless execution passes (`BLENDER_OK`, Py + TS, Slotted Actions `CONSTANT` keyframes).
+  - **Godot 4.7:** headless resource load passes (`GODOT_OK`, Py + TS `.tres`).
+  - **After Effects `.jsx`:** strict ES3 ExtendScript executes cleanly in Node VM mock host (`app.beginUndoGroup`, `KeyframeInterpolationType.HOLD` Time Remapping + `MarkerValue`, Py + TS).
+  - **Moho / OpenToonz `.dat`:** valid `MohoSwitch1` monotonic frame switch table (Rhubarb `X, A–H` and Preston Blair `rest, MBP, etc, E, AI, O, U, FV, L`, Py + TS).
+  - **Spine 2D `4.2.00` JSON:** valid skeleton, slot, skin attachments, and stepped attachment timeline (Py + TS).
+  - **Unity `.anim` YAML:** valid `%YAML 1.1` AnimationClip with stepped `Infinity` / `tangentMode: 103` curves (Py + TS).
+  - **Transparent PNG Sequence `.zip`:** verified via `zipfile.testzip() == None` and PIL RGBA alpha inspection (`512×512` transparent frames + edited `cues.json`) in Chromium Playwright (`qa/frontend-review.json`).
 
 ## Reproducing All Checks
 
@@ -71,5 +97,7 @@ PYTHONPATH=.:python python eval/verify_py_ts_parity.py \
   --offline-onnx path/to/lipsync_student_offline_fp32.onnx \
   --streaming-onnx path/to/lipsync_student_streaming_fp32.onnx
 PYTHONPATH=.:python python eval/verify_dcc_imports.py
+PYTHONPATH=.:python python eval/bench_noisy_bgm.py --openair-dir /path/to/openair
+PYTHONPATH=.:python python eval/verify_studio_v2.py
 node eval/bench_web_streaming.mjs
 ```

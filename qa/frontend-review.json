@@ -1,73 +1,139 @@
 {
-  "project": "lipsync-2d",
-  "tool": "playwright",
-  "model": "v3_clean lipsync_student_offline_fp16.onnx (6.55 MB) + streaming_fp16.onnx (6.54 MB)",
-  "consoleErrors": [],
+  "desktop": {
+    "layout": {
+      "viewport": {
+        "w": 1280,
+        "h": 900
+      },
+      "scrollWidth": 1280,
+      "clientWidth": 1280,
+      "horizontalOverflow": false,
+      "visibleWordCount": 54,
+      "canvasAreaPct": 56.9,
+      "clippedButtons": []
+    },
+    "console_errors": 0,
+    "page_errors": 0,
+    "failed_requests": 0,
+    "exports_verified": 11
+  },
+  "mobile": {
+    "layout": {
+      "viewport": {
+        "w": 390,
+        "h": 844
+      },
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "horizontalOverflow": false,
+      "visibleWordCount": 24,
+      "canvasAreaPct": 67,
+      "clippedButtons": []
+    },
+    "console_errors": 0,
+    "page_errors": 0,
+    "cues": 34,
+    "sheet_open_close": "PASS"
+  },
+  "exports": {
+    "png-zip": {
+      "file": "hello_studio_24fps_png.zip",
+      "bytes": 1914449,
+      "frames": 99,
+      "rgba_transparent": true
+    },
+    "ae": {
+      "file": "hello_studio_ae.jsx",
+      "bytes": 2806
+    },
+    "moho": {
+      "file": "hello_studio.dat",
+      "bytes": 181
+    },
+    "spine": {
+      "file": "hello_studio_spine.json",
+      "bytes": 4415
+    },
+    "unity": {
+      "file": "hello_studio.anim",
+      "bytes": 129905
+    },
+    "godot": {
+      "file": "hello_studio.tres",
+      "bytes": 859
+    },
+    "blender": {
+      "file": "hello_studio_blender.py",
+      "bytes": 1876
+    },
+    "live2d": {
+      "file": "hello_studio_live2d.json",
+      "bytes": 57309
+    },
+    "json": {
+      "file": "hello_studio.json",
+      "bytes": 2527
+    },
+    "tsv": {
+      "file": "hello_studio.tsv",
+      "bytes": 238
+    },
+    "xml": {
+      "file": "hello_studio.xml",
+      "bytes": 1936
+    }
+  },
   "flows": [
     {
-      "viewport": "desktop-dark-1280x900",
-      "action": "Load studio, auto-load 6.55 MB ONNX WASM model and analyze EN demo",
-      "assertion": "words=35, stage=996x592 (51.2% vp), svg=495x460, overflowX=false",
-      "passed": true,
-      "screenshot": "qa/desktop-dark.png"
+      "step": "desktop_dark_initial_load",
+      "cues": 34,
+      "layout": {
+        "viewport": {
+          "w": 1280,
+          "h": 900
+        },
+        "scrollWidth": 1280,
+        "clientWidth": 1280,
+        "horizontalOverflow": false,
+        "visibleWordCount": 54,
+        "canvasAreaPct": 56.9,
+        "clippedButtons": []
+      }
     },
     {
-      "viewport": "desktop-dark-1280x900",
-      "action": "Download Rhubarb JSON & Blender .py, JA + Indie mid-speech scrub, expand Visemes + Model, Play/Pause playback, ES inference",
-      "assertion": "cues=10, timeAdvanced='1.33 / 3.93s' -> '1.98 / 3.93s', modelMeta='WASM \u00b7 15 ms'",
-      "passed": true
+      "step": "desktop_cue_editor_roundtrip",
+      "swapped_idx": 2,
+      "swapped_to": "G",
+      "boundary_drag": [
+        0.54,
+        0.5783
+      ],
+      "split_merge_undo_redo": "PASS"
     },
     {
-      "viewport": "desktop-light-1280x900",
-      "action": "Light theme load, WASM inference, expand Visemes",
-      "assertion": "words=35, overflowX=false",
-      "passed": true,
-      "screenshot": "qa/desktop-light.png"
+      "step": "desktop_custom_rig_upload",
+      "rig_name": "hero_char",
+      "status": "PASS"
     },
     {
-      "viewport": "mobile-dark-390x844",
-      "action": "Initial mobile WASM load, tap Download icon -> Export sheet ('Export' title, 6 enabled exports), Escape dismiss",
-      "assertion": "words=20, stage=374x526 (59.8% vp), minTouch=40px, overflowX=false",
-      "passed": true,
-      "screenshot": "qa/mobile-dark.png"
-    }
-  ],
-  "viewports": [
-    {
-      "name": "desktop-dark",
-      "width": 1280,
-      "height": 900,
-      "scrollWidth": 1280,
-      "scrollHeight": 900,
-      "overflowX": false,
-      "visibleWordCount": 35,
-      "stagePct": 51.2,
-      "svgPct": 19.8,
-      "minTouchHeightPx": 28
+      "step": "desktop_denoise_toggle",
+      "status": "PASS"
     },
     {
-      "name": "desktop-light",
-      "width": 1280,
-      "height": 900,
-      "scrollWidth": 1280,
-      "scrollHeight": 900,
-      "overflowX": false,
-      "visibleWordCount": 35,
-      "stagePct": 51.2,
-      "svgPct": 19.8,
-      "minTouchHeightPx": 28
-    },
-    {
-      "name": "mobile-dark",
-      "width": 390,
-      "height": 844,
-      "scrollWidth": 390,
-      "scrollHeight": 844,
-      "overflowX": false,
-      "visibleWordCount": 20,
-      "stagePct": 59.8,
-      "svgPct": 41.1,
-      "minTouchHeightPx": 40
+      "step": "mobile_dark_load_and_sheet",
+      "layout": {
+        "viewport": {
+          "w": 390,
+          "h": 844
+        },
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "horizontalOverflow": false,
+        "visibleWordCount": 24,
+        "canvasAreaPct": 67,
+        "clippedButtons": []
+      },
+      "status": "PASS"
     }
   ]
 }

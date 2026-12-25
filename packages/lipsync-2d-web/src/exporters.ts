@@ -11,6 +11,22 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function round4(n: number): number {
+  return Math.round(n * 10000) / 10000;
+}
+
+export const PRESTON_BLAIR_MAP: Record<RhubarbShape, string> = {
+  X: "rest",
+  A: "MBP",
+  B: "etc",
+  C: "E",
+  D: "AI",
+  E: "O",
+  F: "U",
+  G: "FV",
+  H: "L",
+};
+
 function escapeXml(text: string): string {
   return text
     .replaceAll("&", "&amp;")
@@ -215,6 +231,9 @@ export function toBlenderPython(
   objectName = "MouthRig",
   propertyName = "mouth_shape",
 ): string {
+  if (fps <= 0 || !Number.isFinite(fps)) {
+    throw new RangeError(`Invalid fps: ${fps}`);
+  }
   const keyframes = cues.map((c) => {
     const frame = Math.round(c.start * fps) + 1;
     const shapeIdx = RHUBARB_SHAPES.indexOf(c.value);
@@ -223,6 +242,7 @@ export function toBlenderPython(
 
   return [
     "import bpy",
+    "import json",
     "",
     `FPS = ${Math.round(fps)}`,
     `OBJECT_NAME = ${JSON.stringify(objectName)}`,
@@ -250,7 +270,7 @@ export function toBlenderPython(
     '        raise LookupError(f"Blender object {OBJECT_NAME!r} not found")',
     "    if PROP_NAME not in obj:",
     "        obj[PROP_NAME] = 0",
-    "    data_path = f'[\"{PROP_NAME}\"]'",
+    '    data_path = f"[{json.dumps(PROP_NAME)}]"',
     "    for frame, shape_idx, _label in CUES:",
     "        obj[PROP_NAME] = shape_idx",
     "        obj.keyframe_insert(data_path=data_path, frame=frame)",
@@ -264,4 +284,315 @@ export function toBlenderPython(
     "    apply_lipsync()",
     "",
   ].join("\n");
+}
+
+/**
+ * Export cues as a Moho / OpenToonz / Tahoma2D switch-layer `.dat` file (`MohoSwitch1`).
+ */
+export function toMohoDat(
+  cues: readonly LipSyncCue<RhubarbShape>[],
+  fps = 24,
+  usePrestonBlair = false,
+): string {
+  if (fps <= 0 || !Number.isFinite(fps)) {
+    throw new RangeError(`Invalid fps: ${fps}`);
+  }
+  const frameMap = new Map<number, string>();
+  for (const c of cues) {
+    const frame = Math.max(1, Math.round(c.start * fps) + 1);
+    const label = usePrestonBlair ? PRESTON_BLAIR_MAP[c.value] : c.value;
+    frameMap.set(frame, label);
+  }
+  const sortedFrames = Array.from(frameMap.keys()).sort((a, b) => a - b);
+  const lines = ["MohoSwitch1"];
+  let lastLabel: string | null = null;
+  for (const frame of sortedFrames) {
+    const label = frameMap.get(frame)!;
+    if (label === lastLabel) continue;
+    lines.push(`${frame} ${label}`);
+    lastLabel = label;
+  }
+  return lines.join("\n") + "\n";
+}
+
+function es3String(value: string): string {
+  return JSON.stringify(value).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+/**
+ * Export cues as a strictly ES3 Adobe After Effects ExtendScript (`.jsx`) script
+ * applying HOLD Time Remapping keyframes + layer markers.
+ */
+export function toAfterEffectsJsx(
+  cues: readonly LipSyncCue<RhubarbShape>[],
+  fps = 24,
+  layerName = "Mouth",
+  addMarkers = true,
+): string {
+  if (fps <= 0 || !Number.isFinite(fps)) {
+    throw new RangeError(`Invalid fps: ${fps}`);
+  }
+  const cueRows = cues.map((c) => {
+    const idx = Math.max(0, RHUBARB_SHAPES.indexOf(c.value));
+    return `    [${round4(c.start)}, ${round4(c.end)}, ${idx}, ${es3String(c.value)}]`;
+  });
+  return [
+    "// LipSync 2D - Adobe After Effects ExtendScript (ES3)",
+    "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)",
+    "// then run File -> Scripts -> Run Script File...",
+    "(function () {",
+    `  var TARGET_LAYER_NAME = ${es3String(layerName)};`,
+    `  var SOURCE_FPS = ${round4(fps)};`,
+    `  var ADD_MARKERS = ${addMarkers ? "true" : "false"};`,
+    "  var CUES = [",
+    cueRows.join(",\n"),
+    "  ];",
+    "",
+    "  var comp = app.project ? app.project.activeItem : null;",
+    "  if (!comp || !(comp instanceof CompItem)) {",
+    '    alert("LipSync 2D: Open a composition before running this script.");',
+    "    return;",
+    "  }",
+    "  var layer = comp.selectedLayers.length > 0 ? comp.selectedLayers[0] : comp.layer(TARGET_LAYER_NAME);",
+    "  if (!layer) {",
+    '    alert("LipSync 2D: Select a mouth layer or name a layer \\"" + TARGET_LAYER_NAME + "\\".");',
+    "    return;",
+    "  }",
+    "",
+    '  app.beginUndoGroup("LipSync 2D Keyframes");',
+    "  try {",
+    "    var startOffset = layer.startTime || 0;",
+    "    var rate = (layer.source && layer.source.frameRate > 0) ? layer.source.frameRate : (comp.frameRate > 0 ? comp.frameRate : SOURCE_FPS);",
+    "    if (layer.canSetTimeRemapEnabled) {",
+    "      layer.timeRemapEnabled = true;",
+    '      var tr = layer.property("ADBE Time Remapping");',
+    "      if (tr) {",
+    "        while (tr.numKeys > 0) {",
+    "          tr.removeKey(tr.numKeys);",
+    "        }",
+    "        for (var i = 0; i < CUES.length; i++) {",
+    "          var t = startOffset + CUES[i][0];",
+    "          var frameSec = CUES[i][2] / rate;",
+    "          var kIdx = tr.addKey(t);",
+    "          tr.setValueAtKey(kIdx, frameSec);",
+    "          tr.setInterpolationTypeAtKey(kIdx, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.HOLD);",
+    "        }",
+    "      }",
+    "    }",
+    "    if (ADD_MARKERS) {",
+    '      var markerProp = layer.property("ADBE Marker");',
+    "      if (markerProp) {",
+    "        for (var m = 0; m < CUES.length; m++) {",
+    "          var mv = new MarkerValue(CUES[m][3]);",
+    "          mv.duration = Math.max(0, CUES[m][1] - CUES[m][0]);",
+    "          markerProp.setValueAtTime(startOffset + CUES[m][0], mv);",
+    "        }",
+    "      }",
+    "    }",
+    "  } finally {",
+    "    app.endUndoGroup();",
+    "  }",
+    "})();",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Export cues as a Spine 2D 4.x JSON skeleton + slot attachment timeline.
+ */
+export function toSpineJson(
+  cues: readonly LipSyncCue<RhubarbShape>[],
+  animationName = "lipsync",
+  slotName = "mouth",
+  attachmentPrefix = "mouth_",
+  spineVersion = "4.2.00",
+): string {
+  const attachmentsSkin: Record<string, { width: number; height: number }> = {};
+  for (const shape of RHUBARB_SHAPES) {
+    attachmentsSkin[`${attachmentPrefix}${shape}`] = { width: 256, height: 256 };
+  }
+  const timeline = cues.map((c) => ({
+    time: round4(c.start),
+    name: `${attachmentPrefix}${c.value}`,
+  }));
+  const payload = {
+    skeleton: {
+      hash: "lipsync-2d",
+      spine: spineVersion,
+      width: 256,
+      height: 256,
+      images: "./mouths/",
+    },
+    bones: [
+      { name: "root" },
+      { name: slotName, parent: "root" },
+    ],
+    slots: [
+      {
+        name: slotName,
+        bone: slotName,
+        attachment: `${attachmentPrefix}X`,
+      },
+    ],
+    skins: [
+      {
+        name: "default",
+        attachments: {
+          [slotName]: attachmentsSkin,
+        },
+      },
+    ],
+    animations: {
+      [animationName]: {
+        slots: {
+          [slotName]: {
+            attachment: timeline,
+          },
+        },
+      },
+    },
+  };
+  return JSON.stringify(payload, null, 2) + "\n";
+}
+
+function unityFloatCurveYaml(
+  attribute: string,
+  path: string,
+  keys: ReadonlyArray<readonly [number, number]>,
+  stepped: boolean,
+): string[] {
+  const slope = stepped ? "Infinity" : "0";
+  const tmode = stepped ? 103 : 0;
+  const lines = [
+    "  - serializedVersion: 2",
+    "    curve:",
+    "      serializedVersion: 2",
+    "      m_Curve:",
+  ];
+  for (const [tSec, val] of keys) {
+    lines.push(
+      "      - serializedVersion: 3",
+      `        time: ${round4(tSec)}`,
+      `        value: ${round4(val)}`,
+      `        inSlope: ${slope}`,
+      `        outSlope: ${slope}`,
+      `        tangentMode: ${tmode}`,
+      "        weightedMode: 0",
+      "        inWeight: 0",
+      "        outWeight: 0",
+    );
+  }
+  lines.push(
+    "      m_PreInfinity: 2",
+    "      m_PostInfinity: 2",
+    "      m_RotationOrder: 4",
+    `    attribute: ${JSON.stringify(attribute)}`,
+    `    path: ${JSON.stringify(path)}`,
+    "    classID: 114",
+    "    script: {fileID: 0}",
+    "    flags: 0",
+  );
+  return lines;
+}
+
+/**
+ * Export cues and optional continuous mouth curves as a Unity AnimationClip (`.anim`) YAML asset.
+ */
+export function toUnityAnim(
+  cues: readonly LipSyncCue<RhubarbShape>[],
+  frames: readonly FramePrediction[] = [],
+  fps = 50,
+  clipName = "lipsync",
+  objectPath = "Mouth",
+): string {
+  if (fps <= 0 || !Number.isFinite(fps)) {
+    throw new RangeError(`Invalid fps: ${fps}`);
+  }
+  let duration = cues.length > 0 ? cues[cues.length - 1]!.end : 0;
+  if (frames.length > 0) {
+    duration = Math.max(duration, frames.length * 0.02);
+  }
+  const visemeKeys: Array<[number, number]> = cues.map((c) => [
+    c.start,
+    Math.max(0, RHUBARB_SHAPES.indexOf(c.value)),
+  ]);
+  if (cues.length > 0 && duration > cues[cues.length - 1]!.start) {
+    visemeKeys.push([duration, Math.max(0, RHUBARB_SHAPES.indexOf(cues[cues.length - 1]!.value))]);
+  }
+  if (visemeKeys.length === 0) {
+    visemeKeys.push([0, 0]);
+  }
+
+  const lines: string[] = [
+    "%YAML 1.1",
+    "%TAG !u! tag:unity3d.com,2011:",
+    "--- !u!74 &7400000",
+    "AnimationClip:",
+    "  m_ObjectHideFlags: 0",
+    "  m_CorrespondingSourceObject: {fileID: 0}",
+    "  m_PrefabInstance: {fileID: 0}",
+    "  m_PrefabAsset: {fileID: 0}",
+    `  m_Name: ${JSON.stringify(clipName)}`,
+    "  serializedVersion: 7",
+    "  m_Legacy: 0",
+    "  m_Compressed: 0",
+    "  m_UseHighQualityCurve: 1",
+    "  m_RotationCurves: []",
+    "  m_CompressedRotationCurves: []",
+    "  m_EulerCurves: []",
+    "  m_PositionCurves: []",
+    "  m_ScaleCurves: []",
+    "  m_FloatCurves:",
+    ...unityFloatCurveYaml("rhubarbViseme", objectPath, visemeKeys, true),
+  ];
+
+  if (frames.length > 0) {
+    const jawKeys = frames.map((f, i) => [i * 0.02, clamp01(f.mouthCurves.jawOpen)] as const);
+    const rndKeys = frames.map((f, i) => [i * 0.02, clamp01(f.mouthCurves.lipRound)] as const);
+    const clsKeys = frames.map((f, i) => [i * 0.02, clamp01(f.mouthCurves.lipClose)] as const);
+    lines.push(
+      ...unityFloatCurveYaml("jawOpen", objectPath, jawKeys, false),
+      ...unityFloatCurveYaml("lipRound", objectPath, rndKeys, false),
+      ...unityFloatCurveYaml("lipClose", objectPath, clsKeys, false),
+    );
+  }
+
+  lines.push(
+    "  m_PPtrCurves: []",
+    `  m_SampleRate: ${round4(fps)}`,
+    "  m_WrapMode: 0",
+    "  m_Bounds:",
+    "    m_Center: {x: 0, y: 0, z: 0}",
+    "    m_Extent: {x: 0, y: 0, z: 0}",
+    "  m_ClipBindingConstant:",
+    "    genericBindings: []",
+    "    pptrCurveMapping: []",
+    "  m_AnimationClipSettings:",
+    "    serializedVersion: 2",
+    "    m_AdditiveReferencePoseClip: {fileID: 0}",
+    "    m_AdditiveReferencePoseTime: 0",
+    "    m_StartTime: 0",
+    `    m_StopTime: ${round4(duration)}`,
+    "    m_OrientationOffsetY: 0",
+    "    m_Level: 0",
+    "    m_CycleOffset: 0",
+    "    m_HasAdditiveReferencePose: 0",
+    "    m_LoopTime: 0",
+    "    m_LoopBlend: 0",
+    "    m_LoopBlendOrientation: 0",
+    "    m_LoopBlendPositionY: 0",
+    "    m_LoopBlendPositionXZ: 0",
+    "    m_KeepOriginalOrientation: 0",
+    "    m_KeepOriginalPositionY: 1",
+    "    m_KeepOriginalPositionXZ: 0",
+    "    m_HeightFromFeet: 0",
+    "    m_Mirror: 0",
+    "  m_EditorCurves: []",
+    "  m_EulerEditorCurves: []",
+    "  m_HasGenericRootTransform: 0",
+    "  m_HasMotionFloatCurves: 0",
+    "  m_Events: []",
+    "",
+  );
+  return lines.join("\n");
 }

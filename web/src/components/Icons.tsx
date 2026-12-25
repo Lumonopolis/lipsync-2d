@@ -136,3 +136,90 @@ export function CloseIcon({ size = 15, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function UndoIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </svg>
+  );
+}
+
+export function RedoIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="m15 14 5-5-5-5" />
+      <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+    </svg>
+  );
+}
+
+export function SplitIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="M12 3v18" strokeDasharray="2.5 2.5" />
+      <path d="M4 8h4v8H4zM16 8h4v8h-4z" />
+    </svg>
+  );
+}
+
+export function MergeIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="M3 12h6M21 12h-6" />
+      <path d="m7 9 3 3-3 3M17 9l-3 3 3 3" />
+    </svg>
+  );
+}
+
+export function ResetIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+  );
+}
+
+export function VolumeIcon({ size = 14, muted = false, ...props }: IconProps & { muted?: boolean }) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+      {muted ? (
+        <path d="m16 9 5 6M21 9l-5 6" />
+      ) : (
+        <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+      )}
+    </svg>
+  );
+}
+
+export function ImageIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m21 16-5-5-6 6-3-3-4 4" />
+    </svg>
+  );
+}
+
+export function SlidersIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="M4 7h16M4 17h16" />
+      <circle cx="9" cy="7" r="2" fill="currentColor" />
+      <circle cx="15" cy="17" r="2" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function ArchiveIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg {...base(size)} {...props}>
+      <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
+      <path d="M12 12 4 7.5M12 12l8-4.5M12 12v9" />
+    </svg>
+  );
+}

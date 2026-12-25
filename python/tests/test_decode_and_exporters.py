@@ -9,12 +9,16 @@ import numpy as np
 
 from lipsync_2d.decode import MouthCue, decode_cues
 from lipsync_2d.exporters import (
+    export_after_effects_jsx,
     export_blender_py,
     export_godot_tres,
     export_live2d_json,
+    export_moho_dat,
     export_rhubarb_json,
     export_rhubarb_tsv,
     export_rhubarb_xml,
+    export_spine_json,
+    export_unity_anim,
 )
 
 
@@ -87,3 +91,54 @@ def test_exporters_formats_validity() -> None:
     bpy_src = export_blender_py(cues, viseme15_probs=v15_probs, mouth_curves=curves)
     compile(bpy_src, "blender_export.py", "exec")
     assert "import bpy" in bpy_src
+
+    # Moho / OpenToonz .dat (Rhubarb + Preston Blair)
+    dat = export_moho_dat(cues, fps=24.0)
+    assert dat.splitlines()[0] == "MohoSwitch1"
+    assert "1 X" in dat and "3 D" in dat
+    dat_pb = export_moho_dat(cues, fps=24.0, use_preston_blair=True)
+    assert "1 rest" in dat_pb and "3 AI" in dat_pb
+
+    # After Effects ExtendScript .jsx (strict ES3)
+    jsx = export_after_effects_jsx(cues, fps=24.0)
+    assert "app.beginUndoGroup" in jsx and "KeyframeInterpolationType.HOLD" in jsx and "=>" not in jsx
+
+    # Spine 2D 4.x JSON
+    sp = json.loads(export_spine_json(cues))
+    assert str(sp["skeleton"]["spine"]).startswith("4.")
+    assert len(sp["animations"]["lipsync"]["slots"]["mouth"]["attachment"]) == 3
+
+    # Unity .anim YAML (safely double-quoted scalars)
+    anim = export_unity_anim(cues, mouth_curves=curves, fps=50.0)
+    assert "%YAML 1.1" in anim and "inSlope: Infinity" in anim and 'attribute: "rhubarbViseme"' in anim
+    assert 'attribute: "jawOpen"' in anim
+
+
+def test_exporters_escape_hostile_names_and_reject_nonfinite_fps() -> None:
+    import pytest
+    import yaml
+
+    cues = [MouthCue(0.0, 0.2, "A")]
+    hostile = 'foo: [bar]\n  m_LoopTime: 1\t"quoted"'
+
+    anim = export_unity_anim(cues, fps=24.0, clip_name=hostile, object_path=hostile)
+    doc = yaml.safe_load(anim.split("--- !u!74 &7400000\n", 1)[1])
+    clip = doc["AnimationClip"]
+    assert clip["m_Name"] == hostile
+    assert clip["m_FloatCurves"][0]["path"] == hostile
+    assert clip["m_AnimationClipSettings"]["m_LoopTime"] == 0
+
+    tres = export_godot_tres(cues, anim_name=hostile, node_path='Head/"Mouth"\nEvil')
+    assert "\nEvil" not in tres
+    assert 'resource_name = "foo: [bar]\\n  m_LoopTime: 1\\t\\"quoted\\""' in tres
+
+    for bad_fps in (0.0, -24.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            export_moho_dat(cues, fps=bad_fps)
+        with pytest.raises(ValueError):
+            export_after_effects_jsx(cues, fps=bad_fps)
+        with pytest.raises(ValueError):
+            export_unity_anim(cues, fps=bad_fps)
+        with pytest.raises(ValueError):
+            export_blender_py(cues, fps=bad_fps)
+

@@ -30,6 +30,10 @@ def test_cli_all_formats_and_error_paths(tmp_path: Path) -> None:
         "json": tmp_path / "out.json",
         "tsv": tmp_path / "out.tsv",
         "xml": tmp_path / "out.xml",
+        "dat": tmp_path / "out.dat",
+        "ae": tmp_path / "out.jsx",
+        "spine": tmp_path / "out_spine.json",
+        "unity": tmp_path / "out.anim",
         "live2d": tmp_path / "out_live2d.json",
         "godot": tmp_path / "out.tres",
         "blender": tmp_path / "out.py",
@@ -41,14 +45,32 @@ def test_cli_all_formats_and_error_paths(tmp_path: Path) -> None:
 
     assert "mouthCues" in json.loads(outputs["json"].read_text(encoding="utf-8"))
     assert ET.fromstring(outputs["xml"].read_text(encoding="utf-8")).tag == "rhubarbResult"
+    assert outputs["dat"].read_text(encoding="utf-8").startswith("MohoSwitch1")
+    assert "KeyframeInterpolationType.HOLD" in outputs["ae"].read_text(encoding="utf-8")
+    assert "animations" in json.loads(outputs["spine"].read_text(encoding="utf-8"))
+    assert "AnimationClip:" in outputs["unity"].read_text(encoding="utf-8")
     l2d = json.loads(outputs["live2d"].read_text(encoding="utf-8"))
     assert "parameters" in l2d and "visemes" in l2d
     assert '[gd_resource type="Animation" format=3]' in outputs["godot"].read_text(encoding="utf-8")
     compile(outputs["blender"].read_text(encoding="utf-8"), "cli_blender.py", "exec")
 
-    # Failure paths: missing audio and missing model
+    # Batch folder CLI test (multi-file + all formats + batch_report.json)
+    batch_in = tmp_path / "bank"
+    batch_in.mkdir()
+    _write_test_wav(batch_in / "line_01.wav", sr=16000, duration_s=0.4)
+    _write_test_wav(batch_in / "line_02.wav", sr=22050, duration_s=0.5)
+    batch_out = tmp_path / "bank_out"
+    rc_batch = main(["batch", str(batch_in), "-o", str(batch_out), "-f", "all", "--fps", "24", "--model", str(onnx_path)])
+    assert rc_batch == 0
+    rep = json.loads((batch_out / "batch_report.json").read_text(encoding="utf-8"))
+    assert rep["total_files"] == 2 and rep["succeeded"] == 2 and rep["failed"] == 0
+    assert (batch_out / "line_01.dat").exists() and (batch_out / "line_02.anim").exists()
+    assert (batch_out / "line_01.jsx").exists() and (batch_out / "line_02_spine.json").exists()
+
+    # Failure paths: missing audio, missing model, missing batch dir
     assert main([str(tmp_path / "missing.wav"), "--model", str(onnx_path)]) != 0
     assert main([str(wav_path), "--model", str(tmp_path / "missing.onnx")]) != 0
+    assert main(["batch", str(tmp_path / "no_dir"), "-o", str(batch_out), "--model", str(onnx_path)]) != 0
 
 
 def test_cli_uses_fixed_norm_and_suppresses_room_noise(tmp_path: Path) -> None:
@@ -59,8 +81,14 @@ def test_cli_uses_fixed_norm_and_suppresses_room_noise(tmp_path: Path) -> None:
     _write_test_wav(wav_path)
     onnx_path = export_offline_onnx(LipSyncStudent().eval(), tmp_path / "student.onnx")
     out_json = tmp_path / "cli_out.json"
-    assert main([str(wav_path), "-f", "json", "-o", str(out_json), "--model", str(onnx_path)]) == 0
+    assert main([str(wav_path), "-f", "json", "--denoise", "off", "-o", str(out_json), "--model", str(onnx_path)]) == 0
     cli_cues = json.loads(out_json.read_text(encoding="utf-8"))["mouthCues"]
+
+    # Pure 220 Hz steady sine tone should be gated as silence ['X'] under --denoise auto
+    out_auto = tmp_path / "cli_auto.json"
+    assert main([str(wav_path), "-f", "json", "--denoise", "auto", "-o", str(out_auto), "--model", str(onnx_path)]) == 0
+    auto_cues = json.loads(out_auto.read_text(encoding="utf-8"))["mouthCues"]
+    assert [c["value"] for c in auto_cues] == ["X"]
 
     wav, _ = load_wav_mono_16k(wav_path)
     wav_norm = normalize_speech_rms(wav)
@@ -82,3 +110,67 @@ def test_cli_uses_fixed_norm_and_suppresses_room_noise(tmp_path: Path) -> None:
         assert main([str(noise_wav), "-f", "json", "-o", str(noise_json), "--model", str(staged_fp16)]) == 0
         cues = json.loads(noise_json.read_text(encoding="utf-8"))["mouthCues"]
         assert [c["value"] for c in cues] == ["X"], f"Room noise jaw-flapped: {cues}"
+
+
+def test_cli_uint8_empty_wav_and_batch_symlink_safety(tmp_path: Path) -> None:
+    from lipsync_2d.cli import load_wav_mono_16k
+
+    # Unsigned 8-bit PCM silence (mono & stereo, value 128) must decode to 0.0, not +0.5/128 DC
+    u8_path = tmp_path / "u8_silence.wav"
+    wavfile.write(str(u8_path), 16000, np.full(1600, 128, dtype=np.uint8))
+    wav_u8, dur_u8 = load_wav_mono_16k(u8_path)
+    assert abs(dur_u8 - 0.1) < 1e-4
+    assert float(np.max(np.abs(wav_u8))) < 1e-6
+
+    u8_st = tmp_path / "u8_stereo.wav"
+    wavfile.write(str(u8_st), 16000, np.full((1600, 2), 128, dtype=np.uint8))
+    wav_u8_st, _ = load_wav_mono_16k(u8_st)
+    assert float(np.max(np.abs(wav_u8_st))) < 1e-6
+
+    # Stereo int16 sine (amp 16384 -> +-0.5) must stay in [-1, 1], not float64 +-16384
+    t = np.arange(1600, dtype=np.float32) / 16000.0
+    s16 = (np.sin(2 * np.pi * 440.0 * t) * 16384.0).astype(np.int16)
+    s16_st = tmp_path / "i16_stereo.wav"
+    wavfile.write(str(s16_st), 16000, np.stack([s16, s16], axis=1))
+    wav_s16_st, _ = load_wav_mono_16k(s16_st)
+    assert abs(float(np.max(np.abs(wav_s16_st))) - 0.5) < 0.02
+
+    # Ultra-short <20ms WAV must return cleanly with empty cues instead of crashing ONNX
+    onnx_path = export_offline_onnx(LipSyncStudent().eval(), tmp_path / "student.onnx")
+    tiny_path = tmp_path / "tiny.wav"
+    wavfile.write(str(tiny_path), 16000, np.zeros(80, dtype=np.int16))
+    tiny_out = tmp_path / "tiny.json"
+    assert main([str(tiny_path), "-f", "json", "-o", str(tiny_out), "--model", str(onnx_path)]) == 0
+    assert json.loads(tiny_out.read_text(encoding="utf-8"))["mouthCues"] == []
+
+    # Batch CLI: case-insensitive .WAV discovery + symlink escape skipped
+    in_dir = tmp_path / "bank"
+    in_dir.mkdir()
+    outside = tmp_path / "outside.wav"
+    _write_test_wav(outside, duration_s=0.3)
+    _write_test_wav(in_dir / "UPPER.WAV", duration_s=0.3)
+    (in_dir / "escape.wav").symlink_to(outside)
+
+    out_dir = tmp_path / "batch_out"
+    assert main(["batch", str(in_dir), "-o", str(out_dir), "-f", "json", "--model", str(onnx_path)]) == 0
+    report = json.loads((out_dir / "batch_report.json").read_text(encoding="utf-8"))
+    assert report["total_files"] == 1
+    assert (out_dir / "UPPER.json").exists()
+    assert not (out_dir / "escape.json").exists()
+
+
+def test_robust_mel_sanitizes_nonfinite_and_preserves_clean_low_f0_voice() -> None:
+    from lipsync_2d.features import extract_robust_log_mel_np
+
+    bad = np.array([0.0, float("nan"), float("inf"), float("-inf")] * 400, dtype=np.float32)
+    res = extract_robust_log_mel_np(bad, denoise="auto")
+    assert np.isfinite(res.mel).all()
+    assert np.isfinite(res.denoise_strength)
+
+    # Clean 110 Hz male harmonic vowel train with silence pauses (>30 dB SNR) stays untouched in auto
+    t = np.arange(16000, dtype=np.float32) / 16000.0
+    sig = 0.25 * np.sin(2 * np.pi * 110 * t) + 0.15 * np.sin(2 * np.pi * 220 * t) + 0.08 * np.sin(2 * np.pi * 660 * t)
+    wav = np.concatenate([np.zeros(4000, dtype=np.float32), sig, np.zeros(4000, dtype=np.float32)])
+    res_male = extract_robust_log_mel_np(wav, denoise="auto")
+    assert res_male.denoise_strength == 0.0
+

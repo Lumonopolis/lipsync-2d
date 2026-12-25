@@ -12,7 +12,13 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from lipsync_2d.features import extract_log_mel_np, normalize_speech_rms
+from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_cues
+from lipsync_2d.features import (
+    compute_frame_energy_db,
+    extract_log_mel_np,
+    extract_robust_log_mel_np,
+    normalize_speech_rms,
+)
 
 
 def load_wav_mono_16k(path: Path) -> np.ndarray:
@@ -42,8 +48,29 @@ def run_parity_check(wav_path: Path, offline_onnx: Path, streaming_onnx: Path | 
     py_quiet_norm = normalize_speech_rms((pcm * 0.05).astype(np.float32))
     py_mel = extract_log_mel_np(py_pcm_norm, norm="fixed", causal=True)
 
+    # Also test noisy BGM robust mel + noise-aware Viterbi parity (<1e-5)
+    rng = np.random.default_rng(42)
+    noise = (rng.standard_normal(pcm.shape[0]).astype(np.float32) * 0.04)
+    noisy_pcm = normalize_speech_rms(np.clip(py_pcm_norm + noise, -1.0, 1.0).astype(np.float32))
+    py_rob = extract_robust_log_mel_np(noisy_pcm, denoise="auto", norm="fixed", causal=True)
     sess_off = ort.InferenceSession(str(offline_onnx), providers=["CPUExecutionProvider"])
     py_v15, py_r9, py_curves = sess_off.run(None, {"mel": py_mel[None, :, :].astype(np.float32)})
+    _, py_rob_r9, _ = sess_off.run(None, {"mel": py_rob.mel[None, :, :].astype(np.float32)})
+    py_rob_adj = apply_noise_aware_silence_prior(
+        py_rob_r9[0], denoise_strength=py_rob.denoise_strength, soft_non_speech=py_rob.soft_non_speech
+    )
+    py_rob_ex = np.exp(py_rob_adj - np.max(py_rob_adj, axis=-1, keepdims=True))
+    py_rob_probs = py_rob_ex / np.sum(py_rob_ex, axis=-1, keepdims=True)
+    py_rob_rms = compute_frame_energy_db(noisy_pcm, frame_ms=20)[: len(py_rob_probs)]
+    py_rob_cues = [
+        c.value
+        for c in decode_cues(
+            py_rob_probs,
+            audio_rms_db=py_rob_rms,
+            hard_non_speech=py_rob.hard_non_speech[: len(py_rob_probs)],
+            denoise_strength=py_rob.denoise_strength,
+        )
+    ]
 
     py_stream_r9 = None
     if streaming_onnx is not None:
@@ -70,27 +97,53 @@ def run_parity_check(wav_path: Path, offline_onnx: Path, streaming_onnx: Path | 
         td_path = Path(td)
         pcm_bin = td_path / "pcm.f32"
         pcm.tofile(pcm_bin)
+        noisy_bin = td_path / "noisy.f32"
+        noisy_pcm.tofile(noisy_bin)
         out_json = td_path / "ts_out.json"
         runner = td_path / "run_ts.mjs"
         runner.write_text(
             f"""
 import fs from "node:fs";
 import * as ort from "{(pkg_dir / 'node_modules' / 'onnxruntime-web' / 'dist' / 'ort.min.mjs').as_posix()}";
-import {{ LogMelExtractor, normalizeSpeechRms, N_MELS, HIDDEN_STATE_SHAPE, HIDDEN_STATE_SIZE, CONV_CACHE_SHAPE, CONV_CACHE_SIZE }} from "{(pkg_dir / 'dist' / 'index.js').as_posix()}";
+import {{ LogMelExtractor, normalizeSpeechRms, computeFrameEnergyDb, applyNoiseAwareSilencePrior, decodeRhubarbCues, N_MELS, RHUBARB_SHAPES, HIDDEN_STATE_SHAPE, HIDDEN_STATE_SIZE, CONV_CACHE_SHAPE, CONV_CACHE_SIZE }} from "{(pkg_dir / 'dist' / 'index.js').as_posix()}";
 
 ort.env.wasm.numThreads = 1;
 const raw = fs.readFileSync({json.dumps(str(pcm_bin))});
 const pcm = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+const rawNoisy = fs.readFileSync({json.dumps(str(noisy_bin))});
+const noisyPcm = new Float32Array(rawNoisy.buffer, rawNoisy.byteOffset, rawNoisy.byteLength / 4);
 const pcmNorm = normalizeSpeechRms(pcm);
 const quietPcm = new Float32Array(pcm.length);
 for (let i = 0; i < pcm.length; i++) quietPcm[i] = pcm[i] * 0.05;
 const quietNorm = normalizeSpeechRms(quietPcm);
 const extractor = new LogMelExtractor();
 const mel = extractor.extract(pcmNorm, {{ causal: true, standardize: "fixed" }});
+const rob = extractor.extractRobust(noisyPcm, "auto", {{ causal: true, standardize: "fixed" }});
 
 const offBytes = fs.readFileSync({json.dumps(str(offline_onnx.resolve()))});
 const offSess = await ort.InferenceSession.create(offBytes, {{ executionProviders: ["wasm"] }});
 const offOut = await offSess.run({{ mel: new ort.Tensor("float32", mel.data, [1, mel.frames, N_MELS]) }});
+const robOut = await offSess.run({{ mel: new ort.Tensor("float32", rob.data, [1, rob.frames, N_MELS]) }});
+const robAdj = applyNoiseAwareSilencePrior(robOut.rhubarb9_logits.data, RHUBARB_SHAPES.length, rob.denoiseStrength, rob.softNonSpeech);
+const nRobFrames = Math.floor(robAdj.length / RHUBARB_SHAPES.length);
+const robProbs = new Float32Array(robAdj.length);
+for (let t = 0; t < nRobFrames; t++) {{
+  let mx = -Infinity;
+  for (let c = 0; c < RHUBARB_SHAPES.length; c++) mx = Math.max(mx, robAdj[t * RHUBARB_SHAPES.length + c]);
+  let s = 0;
+  for (let c = 0; c < RHUBARB_SHAPES.length; c++) {{
+    const e = Math.exp(robAdj[t * RHUBARB_SHAPES.length + c] - mx);
+    robProbs[t * RHUBARB_SHAPES.length + c] = e;
+    s += e;
+  }}
+  for (let c = 0; c < RHUBARB_SHAPES.length; c++) robProbs[t * RHUBARB_SHAPES.length + c] /= s;
+}}
+const robRms = computeFrameEnergyDb(noisyPcm, 20);
+const robCues = decodeRhubarbCues(robProbs, {{
+  audioRmsDb: robRms,
+  hardNonSpeech: rob.hardNonSpeech,
+  denoiseStrength: rob.denoiseStrength,
+}}).map(c => c.value);
 
 let streamR9 = null;
 const streamPath = {json.dumps(str(streaming_onnx.resolve()) if streaming_onnx else "")};
@@ -121,6 +174,12 @@ fs.writeFileSync({json.dumps(str(out_json))}, JSON.stringify({{
   quiet_norm: Array.from(quietNorm),
   mel_frames: mel.frames,
   mel_data: Array.from(mel.data),
+  rob_mel_data: Array.from(rob.data),
+  rob_strength: rob.denoiseStrength,
+  rob_snr: rob.clipSnrDb,
+  rob_hard: Array.from(rob.hardNonSpeech),
+  rob_soft: Array.from(rob.softNonSpeech),
+  rob_cues: robCues,
   v15: Array.from(offOut.viseme15_logits.data),
   r9: Array.from(offOut.rhubarb9_logits.data),
   curves: Array.from(offOut.mouth_curves.data),
@@ -134,6 +193,7 @@ fs.writeFileSync({json.dumps(str(out_json))}, JSON.stringify({{
 
     ts_quiet_norm = np.asarray(ts["quiet_norm"], dtype=np.float32)
     ts_mel = np.asarray(ts["mel_data"], dtype=np.float32).reshape(ts["mel_frames"], 80)
+    ts_rob_mel = np.asarray(ts["rob_mel_data"], dtype=np.float32).reshape(py_rob.mel.shape)
     ts_v15 = np.asarray(ts["v15"], dtype=np.float32).reshape(py_v15.shape)
     ts_r9 = np.asarray(ts["r9"], dtype=np.float32).reshape(py_r9.shape)
     ts_curves = np.asarray(ts["curves"], dtype=np.float32).reshape(py_curves.shape)
@@ -141,6 +201,16 @@ fs.writeFileSync({json.dumps(str(out_json))}, JSON.stringify({{
     metrics = {
         "max_abs_rms_norm_diff": float(np.max(np.abs(py_quiet_norm - ts_quiet_norm))),
         "max_abs_mel_diff": float(np.max(np.abs(py_mel - ts_mel))),
+        "max_abs_robust_mel_diff": float(np.max(np.abs(py_rob.mel - ts_rob_mel))),
+        "robust_strength_diff": float(abs(py_rob.denoise_strength - float(ts["rob_strength"]))),
+        "robust_snr_diff": float(abs(py_rob.clip_snr_db - float(ts["rob_snr"]))),
+        "robust_hard_mask_match_pct": float(
+            100.0 * np.mean(py_rob.hard_non_speech.astype(np.int32) == np.asarray(ts["rob_hard"], dtype=np.int32))
+        ),
+        "robust_soft_mask_match_pct": float(
+            100.0 * np.mean(py_rob.soft_non_speech.astype(np.int32) == np.asarray(ts["rob_soft"], dtype=np.int32))
+        ),
+        "robust_cues_exact_match": bool(py_rob_cues == list(ts["rob_cues"])),
         "max_abs_v15_logit_diff": float(np.max(np.abs(py_v15 - ts_v15))),
         "max_abs_r9_logit_diff": float(np.max(np.abs(py_r9 - ts_r9))),
         "max_abs_curves_diff": float(np.max(np.abs(py_curves - ts_curves))),
@@ -169,6 +239,11 @@ def main() -> None:
     print(json.dumps(res, indent=2))
     assert res["max_abs_rms_norm_diff"] < 1e-5, f"RMS norm parity failed: {res}"
     assert res["max_abs_mel_diff"] < 1e-4, f"Mel parity failed: {res}"
+    assert res["max_abs_robust_mel_diff"] < 1e-5, f"Robust Mel parity failed: {res}"
+    assert res["robust_strength_diff"] < 1e-5, f"Robust strength parity failed: {res}"
+    assert res["robust_hard_mask_match_pct"] == 100.0, f"Robust hard mask parity failed: {res}"
+    assert res["robust_soft_mask_match_pct"] == 100.0, f"Robust soft mask parity failed: {res}"
+    assert res["robust_cues_exact_match"], f"Robust decoded cues mismatch: {res}"
     assert res["max_abs_r9_logit_diff"] < args.tol, f"Offline r9 parity failed: {res}"
     assert res["max_abs_v15_logit_diff"] < args.tol, f"Offline v15 parity failed: {res}"
     assert res["max_abs_curves_diff"] < args.tol, f"Offline curves parity failed: {res}"

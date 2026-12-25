@@ -20,13 +20,22 @@ import {
   decodeVisemeCues,
   hzToMelSlaney,
   melToHzSlaney,
+  mergeCueWithNeighbor,
+  moveCueBoundary,
   resampleTo16kMono,
+  setCueShape,
+  snapTimeToFps,
+  splitCueAtTime,
+  toAfterEffectsJsx,
   toBlenderPython,
   toGodotTres,
   toLive2DJson,
+  toMohoDat,
   toRhubarbJson,
   toRhubarbTsv,
   toRhubarbXml,
+  toSpineJson,
+  toUnityAnim,
   type FramePrediction,
 } from "../src/index.js";
 
@@ -289,5 +298,76 @@ describe("Format exporters", () => {
     expect(py).toContain("FPS = 24");
     expect(py).toContain('obj.keyframe_insert(data_path=data_path, frame=frame)');
     expect(py).toContain("kp.interpolation = 'CONSTANT'");
+
+    const dat = toMohoDat(sampleCues, 24);
+    expect(dat.startsWith("MohoSwitch1\n")).toBe(true);
+    expect(dat).toContain("1 X\n");
+    const datPb = toMohoDat(sampleCues, 24, true);
+    expect(datPb).toContain("1 rest\n");
+    expect(datPb).toContain("AI\n");
+    expect(datPb).toContain("MBP\n");
+
+    const jsx = toAfterEffectsJsx(sampleCues, 24);
+    expect(jsx).toContain("app.beginUndoGroup");
+    expect(jsx).toContain("KeyframeInterpolationType.HOLD");
+    expect(jsx).not.toContain("=>");
+
+    const spine = JSON.parse(toSpineJson(sampleCues));
+    expect(spine.skeleton.spine).toMatch(/^4\./);
+    expect(spine.animations.lipsync.slots.mouth.attachment).toHaveLength(4);
+
+    const anim = toUnityAnim(sampleCues, sampleFrames, 50);
+    expect(anim).toContain("%YAML 1.1");
+    expect(anim).toContain("inSlope: Infinity");
+    expect(anim).toContain('attribute: "rhubarbViseme"');
+    expect(anim).toContain('attribute: "jawOpen"');
+
+    // Hostile strings & ES3 line separators escaped cleanly across Unity, AE, and Blender
+    const hostile = 'foo: [bar]\n  m_LoopTime: 1\u2028\u2029"quoted"';
+    const hostileUnity = toUnityAnim(sampleCues, [], 24, hostile, hostile);
+    expect(hostileUnity).not.toContain("\n  m_LoopTime: 1");
+    expect(hostileUnity).toContain('m_Name: "foo: [bar]\\n');
+
+    const hostileAe = toAfterEffectsJsx(sampleCues, 24, hostile);
+    expect(hostileAe).not.toContain("\u2028");
+    expect(hostileAe).not.toContain("\u2029");
+    expect(hostileAe).toContain("\\u2028");
+    expect(hostileAe).toContain("layer.source && layer.source.frameRate");
+
+    const hostilePy = toBlenderPython(sampleCues, 24, "MouthRig", 'prop"evil');
+    expect(hostilePy).toContain("import json");
+    expect(hostilePy).toContain('data_path = f"[{json.dumps(PROP_NAME)}]"');
+  });
+
+  it("sanitizes NaN/Inf PCM samples cleanly in robust Mel frontend", () => {
+    const extractor = new LogMelExtractor();
+    const bad = new Float32Array(1600);
+    bad[10] = Number.NaN;
+    bad[20] = Number.POSITIVE_INFINITY;
+    bad[30] = Number.NEGATIVE_INFINITY;
+    const res = extractor.extractRobust(bad, "auto");
+    expect(Number.isFinite(res.denoiseStrength)).toBe(true);
+    for (let i = 0; i < res.data.length; i++) {
+      expect(Number.isFinite(res.data[i]!)).toBe(true);
+    }
+  });
+
+  it("edits cues cleanly with FPS snapping, boundary dragging, split, and merge", () => {
+    expect(snapTimeToFps(0.13, 24)).toBeCloseTo(3 / 24, 3);
+    const swapped = setCueShape(sampleCues, 1, "A");
+    expect(swapped[1]!.value).toBe("A");
+
+    const moved = moveCueBoundary(swapped, 2, 0.34, 24);
+    expect(moved[1]!.end).toBe(moved[2]!.start);
+    expect(moved[1]!.end).toBeCloseTo(8 / 24, 3);
+
+    const { cues: split, newIndex } = splitCueAtTime(moved, 0.2, 24);
+    expect(split).toHaveLength(5);
+    expect(newIndex).toBe(2);
+    expect(split[1]!.end).toBe(split[2]!.start);
+
+    const { cues: merged } = mergeCueWithNeighbor(split, 1, "right");
+    expect(merged).toHaveLength(4);
+    expect(merged[1]!.end).toBe(moved[1]!.end);
   });
 });
