@@ -46,6 +46,7 @@ train = [
 ]
 dev = [
     "pytest>=8.0",
+    "pyyaml>=6.0",
     "torch>=2.1",
     "onnx>=1.15",
     "onnxscript>=0.1",
