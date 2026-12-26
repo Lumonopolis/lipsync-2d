@@ -6,16 +6,24 @@ Real-time 2D lip-sync across 7 languages in a 6.55 MB Apache-2.0 ONNX model — 
 
 <p align="center">
   <a href="docs/assets/lipsync-2d-showcase.mp4">
-    <img src="docs/assets/studio-preview.png" alt="lipsync-2d Browser Studio showing interactive 24 fps cue timeline, 2D rig, and 11 DCC exports — click to watch synced EN/JA/ES showcase video" width="100%" />
+    <img src="docs/assets/studio-preview.png" alt="lipsync-2d Browser Studio showing an animator’s light table, exposure sheet and delivery formats — click to watch synced EN/JA/ES showcase video" width="100%" />
   </a>
 </p>
 
 ## Why use it
 
 - **Multilingual & real-time:** Handles 7 languages (`en, es, fr, de, zh, ko, ja`) out of the box with no phoneme dictionary or per-voice calibration, streaming at ~1.5 ms/frame (`11–16×` real-time) in browser WASM (`40 ms` lookahead).
-- **Interactive Browser Studio:** Click any cue to swap shapes (`X, A–H`), drag boundaries snapped to `12 / 24 / 30 fps`, split/merge with live audio scrub and full `Cmd/Ctrl+Z` Undo/Redo, or drop in your own character PNG + 9-mouth sprite sheet (`3×3` / `9×1` / individual files) and export a transparent PNG frame sequence `.zip`.
+- **Browser Studio** turns dialogue into a five-second exposure sheet at 12, 24 or 30 fps. Select a letter, then pick a mouth card or press its letter. Drag the end of a hold to change timing. Drag in FR or DIAL to scrub. On a phone, use the cue and START tabs below the sheet.
 - **11 production exports + batch CLI:** Rhubarb JSON/TSV/XML, After Effects `.jsx`, Moho / OpenToonz `.dat` (Rhubarb or Preston Blair), Spine 4.2 JSON, Unity `.anim`, Godot 4 `.tres`, Blender 5 `.py`, Live2D JSON, and transparent RGBA PNG `.zip`, plus `lipsync-2d batch` for full dialogue folders.
 - **Noisy/BGM resilience (`--denoise auto|on|off`):** Adaptive speech-band HPF + Mel-Wiener suppressor cuts stationary noise and BGM jaw-flapping without touching clean studio dialogue in `auto` mode (`0.000` F1 drop on clean TIMIT, `<1e-5` Python↔TS parity; explicit `on` mode adds stronger BGM gating with a minor `-1.5 pts` clean trade-off).
+
+## Editing a take
+
+**Load track** accepts local audio. Choose OTTO or MIRA for a pencil preview. For your own artwork, select YOURS, load the character base, then add individual sprites or a 3×3 or 9×1 sheet in X, A–H order. Drag the cross to place the mouth and its corner handle to resize it. Hide the guide to check playback.
+
+With the exposure sheet focused, use ← and → to step frames, ↑ and ↓ to select a cue, and Shift with ↑ or ↓ to nudge its start. Press S to split, M to merge, Cmd/Ctrl+Z to undo and Esc to clear the selection.
+
+Choose a format under **Deliver** to download it. PNG SEQ · ZIP renders transparent frames from your custom rig. The two built-in previews export the original v0.2 vector artwork for compatibility.
 
 ## Quickstart
 
@@ -53,3 +61,5 @@ Full 7-language scores (3,600 utterances), disjoint noisy/BGM benchmarks, latenc
 Japanese (`0.611` F1) trails Spanish (`0.791`) and English (`0.756`) on the 7-language test split; on TIMIT, Rhubarb edges ahead on `G` (`f/v`: `0.583` vs `0.568`). Adaptive `--denoise` suppresses stationary room noise, HVAC, percussion, and flute/sub-bass beds cleanly, but pitched instruments overlapping 250–3600 Hz speech formants (such as solo bowed strings) or overlapping speakers still degrade boundaries.
 
 Apache-2.0 — [LICENSE](LICENSE). Built-in demo clips: English from LibriSpeech `dev-clean` (`1272-135031-0006`, Panayotov et al. 2015 / OpenSLR 12, CC-BY-4.0); Japanese, Spanish, and phoneme sweep clips generated for this repository (Apache-2.0).
+
+The Studio ships [League Gothic, Courier Prime and Kalam](web/public/fonts/) under the SIL Open Font License 1.1.
