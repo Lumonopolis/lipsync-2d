@@ -1,37 +1,25 @@
 #!/usr/bin/env python3
-"""End-to-end Playwright QA for LipSync 2D Studio v0.2.0 (desktop dark/light + mobile).
-
-Verifies:
-  - Zero console/page/network errors
-  - Zero horizontal overflow & zero clipped controls on 1280x900 and 390x844
-  - Interactive cue timeline editor (click select, shape swap, mouse boundary drag,
-    split, merge, undo/redo, reset)
-  - Custom sprite rig (built-in Kitsune rig + real PNG character & 9x1 sprite sheet upload)
-  - Denoise mode toggle (auto / on / off)
-  - All 11 exports (PNG sequence .zip verified with zipfile + PIL RGBA alpha, AE .jsx,
-    Moho .dat, Spine JSON, Unity .anim, Godot .tres, Blender .py, Live2D, JSON, TSV, XML)
-    with edited cue propagation confirmed in every cue-based export.
-  - Emits fresh qa/desktop-dark.png, qa/desktop-light.png, qa/mobile-dark.png,
-    qa/desktop-custom.png, and machine-readable qa/frontend-review.json.
-"""
+"""Exercise the production Studio with local models, real downloads and Chromium test devices."""
 
 from __future__ import annotations
 
 import functools
+import hashlib
 import http.server
 import io
 import json
-import shutil
+import math
 import socketserver
 import tempfile
 import threading
+import wave
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from huggingface_hub import hf_hub_download
 from PIL import Image, ImageDraw
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB_DIST = ROOT / "web" / "dist"
@@ -107,353 +95,409 @@ def build_test_sprites(tmp_dir: Path) -> tuple[Path, Path]:
     return base_path, sheet_path
 
 
-def measure_layout(page: Any) -> dict[str, Any]:
-    return page.evaluate(
-        """() => {
-          const doc = document.documentElement;
-          const body = document.body;
-          const words = (body.innerText || "").trim().split(/\\s+/).filter(Boolean);
-          const stage = document.querySelector(".stage-canvas-wrap")?.getBoundingClientRect();
-          const tl = document.querySelector(".timeline-canvas-wrap")?.getBoundingClientRect();
-          const vw = window.innerWidth;
-          const vh = window.innerHeight;
-          const stageArea = stage ? stage.width * stage.height : 0;
-          const tlArea = tl ? tl.width * tl.height : 0;
-          const clippedButtons = [];
-          for (const btn of document.querySelectorAll("button")) {
-            const r = btn.getBoundingClientRect();
-            if (r.width === 0 || r.height === 0) continue;
-            if (r.right > vw + 2 || r.bottom > vh + 2) {
-              clippedButtons.push({ text: (btn.innerText || btn.getAttribute("aria-label") || "").trim(), right: r.right, bottom: r.bottom });
-            }
-          }
-          return {
-            viewport: { w: vw, h: vh },
-            scrollWidth: doc.scrollWidth,
-            clientWidth: doc.clientWidth,
-            horizontalOverflow: doc.scrollWidth > doc.clientWidth + 1,
-            visibleWordCount: words.length,
-            canvasAreaPct: Math.round(((stageArea + tlArea) / (vw * vh)) * 1000) / 10,
-            clippedButtons,
-          };
-        }"""
-    )
+def layout(page: Page, mobile: bool) -> dict:
+    result = page.evaluate("""() => {
+      const doc = document.documentElement, clippedButtons = [], blocked = [], targets = {}
+      const elements = document.querySelectorAll('button, [role=slider], [role=grid], [role=button]')
+      const original = scrollY
+      for (const el of elements) {
+        if (!el.checkVisibility() || !el.getClientRects().length) continue
+        el.scrollIntoView({block:'center',behavior:'instant'})
+        const {x,y,width,height,right,bottom} = el.getBoundingClientRect()
+        const key = el.id || Object.entries(el.dataset).flat().join('-') || el.innerText
+        targets[key] = [Math.floor(width), Math.floor(height)]
+        if (x < 0 || right > innerWidth || y < 0 || bottom > innerHeight) clippedButtons.push(key)
+        const dx = Math.min(20, width/2-3), dy = Math.min(20, height/2-3)
+        const probes = [[0,0],[dx,0],[-dx,0],[0,dy],[0,-dy]]
+        if (!el.disabled && probes.some(([a,b]) =>
+          !el.contains(document.elementFromPoint(x+width/2+a, y+height/2+b)))) blocked.push(key)
+      }
+      scrollTo(0,original)
+      return {scrollWidth:doc.scrollWidth, height:doc.scrollHeight, horizontalOverflow:doc.scrollWidth > innerWidth,
+              clippedButtons,blocked,targets}
+    }""")
+    assert not result["horizontalOverflow"] and not result["clippedButtons"] and not result["blocked"], result
+    if mobile:
+        small = {k: v for k, v in result["targets"].items() if min(v) < 44}
+        assert not small, small
+    return result
 
 
-def wait_studio_ready(page: Any) -> dict[str, Any]:
-    page.wait_for_function(
-        """() => {
-          const s = window.__lipsyncStudioState;
-          return s && s.modelStatus === 'ready' && !s.isAnalyzing && s.cuesCount > 0;
-        }""",
-        timeout=30000,
+def drag(page: Page, selector: str, dx: float, dy: float, mobile: bool, x_frac: float = .5) -> None:
+    el = page.locator(selector)
+    el.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
+    r = el.bounding_box()
+    x, y = r["x"] + r["width"] * x_frac, r["y"] + r["height"] / 2
+    if mobile:
+        cdp = page.context.new_cdp_session(page)
+        for i in range(7):
+            cdp.send("Input.dispatchTouchEvent", {
+                "type": "touchMove" if i else "touchStart",
+                "touchPoints": [dict(x=x + dx * i / 6, y=y + dy * i / 6)],
+            })
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        cdp.detach()
+    else:
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx, y + dy, steps=6)
+        page.mouse.up()
+
+
+def verify_exports(page: Page, activate) -> dict:
+    exports = {}
+    types = {"png-zip": ".zip", "ae": ".jsx", "moho": ".dat", "spine": ".json", "unity": ".anim",
+             "godot": ".tres", "blender": ".py", "live2d": ".json", "json": ".json", "tsv": ".tsv", "xml": ".xml"}
+    edit = {"start": .48, "end": .58, "value": "G"}
+    for key, ext in types.items():
+        with page.expect_download(timeout=60_000) as event:
+            activate(f"[data-export='{key}']")
+        dl = event.value
+        raw = dl.path().read_bytes()
+        assert dl.suggested_filename.endswith(ext) and len(raw) > 40, key
+        assert page.text_content("#sent").strip() == dl.suggested_filename
+        exports[key] = dict(file=dl.suggested_filename, bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
+        if key == "png-zip":
+            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                assert zf.testzip() is None
+                assert json.loads(zf.read("cues.json"))["mouthCues"][2] == edit
+                frames = [name for name in zf.namelist() if name.endswith(".png")]
+                assert len(frames) == math.ceil(4.09 * 24)
+                for name in (frames[0], frames[12]):
+                    with Image.open(io.BytesIO(zf.read(name))) as img:
+                        assert img.size == (512, 512) and img.mode == "RGBA"
+                        assert img.getpixel((0, 0))[3] == 0 and img.getchannel("A").getextrema()[1] == 255
+                assert zf.read(frames[12]) != zf.read(frames[0])
+                exports[key].update(frames=len(frames), rgba_transparent=True)
+            continue
+        txt = raw.decode("utf-8")
+        if key == "ae":
+            assert "app.beginUndoGroup" in txt and "KeyframeInterpolationType.HOLD" in txt
+            assert '[0.48, 0.5783, 7, "G"]' in txt
+        elif key == "moho":
+            assert txt.startswith("MohoSwitch1\n1 X\n10 D\n13 G\n15 D\n")
+        elif key == "spine":
+            sp = json.loads(txt)
+            assert sp["skeleton"]["spine"].startswith("4.")
+            keys = next(iter(sp["animations"].values()))["slots"]["mouth"]["attachment"]
+            assert keys[2] == {"name": "mouth_G", "time": 0.48}
+        elif key == "unity":
+            assert "%YAML 1.1" in txt and "AnimationClip:" in txt and "time: 0.48\n        value: 7" in txt
+        elif key == "godot":
+            assert '[gd_resource type="Animation"' in txt and '"values": ["X", "D", "G", "D"' in txt
+        elif key == "blender":
+            assert "import bpy" in txt and '(13, 7, "G")' in txt
+        elif key == "live2d":
+            motion = json.loads(txt)
+            assert motion["frameCount"] == len(motion["parameters"]["ParamMouthOpenY"]) == 204
+        elif key == "json":
+            assert json.loads(txt)["mouthCues"][2] == edit
+        elif key == "tsv":
+            assert "0.48\tG\n0.58\tD" in txt
+        elif key == "xml":
+            assert '<mouthCue start="0.48" end="0.58">G</mouthCue>' in txt
+    return exports
+
+
+def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict, dict, dict, dict]:
+    name = "mobile" if mobile else "desktop"
+    steps, screens, errors, resources = [], [], [], []
+    inference = {}
+    activate = page.tap if mobile else page.click
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("requestfailed", lambda r: errors.append(f"{r.url}: {r.failure}"))
+    page.on("response", lambda r: resources.append((r.url, r.status)))
+    page.set_default_timeout(30_000)
+
+    def record(action, *assertions, **observed):
+        print(name, action, flush=True)
+        steps.append(dict(action=action, assertions=list(assertions), status="pass", **observed))
+
+    def capture(suffix="", full=False):
+        page.evaluate("scrollTo(0,0)")
+        path = QA_DIR / f"{name}{suffix}.png"
+        page.screenshot(path=path, full_page=full, animations="disabled")
+        screens.append(path.relative_to(ROOT).as_posix())
+
+    def state(predicate="true"):
+        page.wait_for_function(f"() => {{const s = window.__lipsyncStudioState; return s && ({predicate})}}")
+        return page.evaluate("window.__lipsyncStudioState")
+
+    def read(key, filename, mode="auto"):
+        s = state(f"s.modelStatus==='ready' && s.audioFileName==='{filename}' && s.denoiseMode==='{mode}'"
+                  " && !s.isAnalyzing && s.cuesCount > 0")
+        cues = s["cues"]
+        assert len(cues) == s["cuesCount"] and abs(cues[-1]["end"] - s["duration"]) < .02, s
+        data = json.dumps(cues, sort_keys=True, separators=(",", ":")).encode()
+        inference[key] = dict(file=filename, cues=len(cues), mode=mode, sha256=hashlib.sha256(data).hexdigest())
+        return s
+
+    def upload(button, input_id, files):
+        with page.expect_file_chooser() as chooser:
+            activate(button)
+        assert chooser.value.element.get_attribute("id") == input_id
+        chooser.value.set_files(files)
+
+    page.goto(url, wait_until="networkidle")
+    initial = read("en", "hello_studio.wav")
+    page.evaluate("document.fonts.ready")
+    assert initial["fps"] == 24 and initial["cuesCount"] == 34
+    assert not [url for url, status in resources if status >= 400]
+    for path in ("lipsync2d.onnx", "lipsync2d_stream.onnx", ".wasm"):
+        assert any(url.endswith(path) and status == 200 for url, status in resources)
+    assert "WASM" in page.inner_text("#sheet footer").upper()
+    initial_layout = layout(page, mobile)
+    if not mobile:
+        assert initial_layout["height"] <= 900, initial_layout
+    if mobile:
+        chart = page.locator("#chart").bounding_box()
+        assert chart["y"] + chart["height"] <= 844
+        capture("-first")
+    capture(full=mobile)
+    record("Open EN with local models", "Offline, streaming and WASM resources loaded",
+           "34 cues", "Controls visible without horizontal scrolling")
+
+    activate('[aria-label="Next frame"]')
+    assert abs(state("s.currentTime>0")["currentTime"] - 1 / 24) < .001
+    activate('[aria-label="Previous frame"]')
+    state("s.currentTime===0")
+    activate("#play")
+    state("s.isPlaying && s.currentTime>.25")
+    activate("#play")
+    state("!s.isPlaying && s.currentTime>0")
+    for fps in [12, 30, 24]:
+        activate(f"[data-fps='{fps}']")
+        state(f"s.fps==={fps}")
+        assert page.locator("[data-column]").count() == 3
+        assert page.locator("[data-frame]").count() == 5 * fps
+        letters = page.locator("#xsheet [data-cue] text:visible").all_text_contents()
+        assert letters == [c["value"] for c in initial["cues"]], (fps, letters)
+    record("Step forward, back, play, pause and set 12, 30, 24 fps",
+           "One frame at 24 fps", "Three columns with 20, 50 and 40 rows", "All 34 cue letters at every rate")
+
+    def cue(index):
+        activate(f"[data-cue='{index}']")
+        state(f"s.selectedCueIdx==={index}")
+
+    activate("#scrub")
+    assert page.get_attribute("#scrub","aria-pressed") == "false"
+    activate("#scrub")
+    assert page.get_attribute("#scrub","aria-pressed") == "true"
+    row = page.locator("[data-frame='23']").bounding_box()["height"]
+    drag(page, "[data-frame='2']", 0, 3 * row, mobile, .15)
+    assert round(state()["currentTime"] * 24) == 5, state()["currentTime"]
+    cue(20)
+    activate("[data-shape=D]")
+    state("s.cues[20].value==='D' && s.isEdited && s.canUndo")
+    assert page.get_attribute("[data-shape=D]", "aria-pressed") == "true"
+    if mobile:
+        activate("#prev")
+        state("s.selectedCueIdx===19")
+        activate("#next")
+        state("s.selectedCueIdx===20")
+        activate("#next")
+        state("s.selectedCueIdx===21")
+        activate("#earlier")
+        state("s.cues[21].start<2.35")
+        activate("#later")
+        state("s.cues[21].start>2.35")
+    else:
+        drag(page, "[data-boundary='21']", 0, -2 * row, mobile)
+        moved = state("s.cues[21].start<2.32")["cues"]
+        assert moved[20]["end"] == moved[21]["start"] == round(55 / 24, 4)
+        capture("-edit")
+    activate("#reset")
+    assert state("!s.isEdited")["cues"] == initial["cues"]
+    record("Toggle scrub twice, change cue 20 to D, move boundary 21 and reset",
+           "Active D card", "Start nudges" if mobile else "Two rows earlier", "Original cues restored")
+
+    cue(2)
+    activate("[data-shape=G]")
+    swapped = state("s.cues[2].value==='G' && s.isEdited && s.canUndo")
+    drag(page, "[data-cue='3']", 0, row, mobile)
+    moved = state("s.cues[3].start===.5783")
+    assert moved["cues"][2]["end"] == moved["cues"][3]["start"]
+    assert abs(moved["cues"][3]["start"] - swapped["cues"][3]["start"]) > .01
+    drag(page, "[data-frame='89']", 0, 3 * row, mobile, .25)
+    assert round(state()["currentTime"] * 24) == 92
+    activate("#split")
+    state("s.cuesCount===35")
+    activate("#merge")
+    state("s.cuesCount===34")
+    if mobile:
+        activate("#undo")
+    else:
+        page.keyboard.press("Meta+z")
+    state("s.cuesCount===35 && s.canRedo")
+    if mobile:
+        activate("#redo")
+    else:
+        page.keyboard.press("Meta+Shift+z")
+    state("s.cuesCount===34 && s.cues[2].value==='G'")
+    record("Select cue 2, swap B to G, drag boundary 3, scrub, split, merge, undo and redo",
+           "Contiguous boundary", "34 to 35 to 34 cues", "Redo preserves edit", boundary=[.54,.5783])
+
+    activate("[data-style=custom]")
+    state("s.vectorStyle==='custom'")
+    page.wait_for_function("""() => ['.rig-base','.rig-mouth'].every(sel => {
+      const img = document.querySelector(sel)
+      return img && img.complete && img.naturalWidth > 0
+    })""")
+    custom_layout = layout(page, mobile)
+    labels = page.locator(".rig-tabs [id^=load-]").all_text_contents()
+    assert labels == ["Base PNG", "Mouth files", "Mouth sheet"], labels
+    assert page.locator(".rig-tabs button:visible").evaluate_all(
+        "els=>els.every(e=>e.scrollWidth<=e.clientWidth && e.scrollHeight<=e.clientHeight)"
     )
-    return page.evaluate("() => window.__lipsyncStudioState")
+    assert page.get_attribute("#guide", "aria-pressed") == "true" and page.is_visible("#guide i")
+    capture("-custom", full=mobile)
+
+    def position():
+        return page.evaluate("""() => {
+          const {x,y} = document.querySelector('#cross').dataset
+          return [+x,+y,+document.querySelector('#scale-handle').getAttribute('aria-valuenow')]
+        }""")
+
+    x, y, size = position()
+    drag(page, "#cross", -27, -22, mobile)
+    left, top, _ = position()
+    assert left < x and top < y
+    page.press("#cross", "ArrowRight")
+    assert abs(position()[0] - left - 1) < .01
+    drag(page, "#scale-handle", 21, 15, mobile)
+    resized = position()[2]
+    assert resized > size, (size, resized)
+    if mobile:
+        activate("#size-minus")
+        assert abs(position()[2] - resized + 1) < .01
+        activate("#size-plus")
+        assert position()[2] == resized
+    activate("#guide")
+    assert not page.is_visible("#field") and page.get_attribute("#guide", "aria-pressed") == "false"
+    activate("#restore-rig")
+    assert position() == [x, y, size] and page.get_attribute("#guide", "aria-pressed") == "true"
+    record("Select Yours, drag the registration cross and scale handle, hide guide and restore",
+           "Kitsune artwork loaded", "Position and size changed", "Guide toggled", "Original placement restored", labels=labels)
+
+    char, sheet = build_test_sprites(directory)
+    upload("#load-base", "base-file", char)
+    state("s.customRigName==='hero_char'")
+    page.wait_for_function("document.querySelector('.rig-base').naturalWidth===256")
+    mouth = page.locator(".rig-mouth")
+    original = mouth.get_attribute("src")
+    sprite = directory / "mouth_X.png"
+    sprite.write_bytes(char.read_bytes())
+    upload("#load-sprites", "sprites-file", sprite)
+    page.wait_for_function("src=>document.querySelector('.rig-mouth').src!==src", arg=original)
+    upload("#load-sheet", "sheet-file", sheet)
+    page.wait_for_function("document.querySelector('.rig-mouth').naturalWidth===64")
+    record("Load base character, individual X sprite, then nine-mouth PNG strip",
+           "Custom name hero_char", "Individual sprite replaced", "64 px cells decoded")
+    exports = verify_exports(page, activate)
+    record("Download each of the eleven formats", "SENT filename updates", "G edit in cue-based formats",
+           "99-frame transparent ZIP and CRC", "Live2D curves and Unity animation", formats=list(exports))
+
+    activate("#reset")
+    state("!s.isEdited")
+    for mode in ("on", "off", "auto"):
+        activate(f"[data-noise={mode}]")
+        read("en-" + mode, "hello_studio.wav", mode)
+    assert inference["en"] == inference["en-auto"] and inference["en-on"]["sha256"] != inference["en-off"]["sha256"]
+    for key, filename in [("ja","ja_demo.wav"), ("es","es_demo.wav"), ("sweep","phoneme_sweep.wav"), ("en","hello_studio.wav")]:
+        activate(f"[data-sample={key}]")
+        read(key, filename)
+    for style in ("indie", "editorial"):
+        activate(f"[data-style={style}]")
+        state(f"s.vectorStyle==='{style}'")
+    record("Toggle noise on, off, auto. Select JA, ES, SWEEP, EN, Mira and Otto",
+           "Each scene analyzed", "Auto restores initial cue signature")
+
+    page.evaluate("""() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext()
+        const track = ctx.createBufferSource()
+        const out = ctx.createMediaStreamDestination()
+        await ctx.resume()
+        track.buffer = await ctx.decodeAudioData(await (await fetch('/samples/hello_studio.wav')).arrayBuffer())
+        track.loop = true
+        track.connect(out)
+        track.start()
+        out.stream.oninactive = () => ctx.close()
+        return out.stream
+      }
+    }""")
+    activate("#mic")
+    page.wait_for_function("document.querySelector('#mic').getAttribute('aria-pressed')==='true'")
+    meters = page.locator("#curves [role=meter]")
+    before = meters.evaluate_all("els=>els.map(el=>el.getAttribute('aria-valuenow'))")
+    assert len(before) == 3
+    page.wait_for_function("""a=>[...document.querySelectorAll('#curves [role=meter]')].every(
+      (e,i)=>e.getAttribute('aria-valuenow')!==a[i])""", arg=before)
+    activate("#mic")
+    page.wait_for_function("document.querySelector('#mic').getAttribute('aria-pressed')==='false'")
+    record("Start and stop live mic with a simulated microphone playing hello_studio.wav",
+           "AudioWorklet and streaming inference", "All three mouth curves respond")
+
+    upload("#load", "track-file", dict(name="bad.wav", mimeType="audio/wav", buffer=b"invalid"))
+    page.wait_for_function("/fail|decode|invalid|error|readable/i.test(document.querySelector('#notes').textContent)")
+    long_track = directory / "take-8-dialogue-animation-multiple-exposure-sheets.wav"
+    with wave.open(str(WEB_DIST / "samples/hello_studio.wav")) as src, wave.open(str(long_track), "wb") as dst:
+        dst.setparams(src.getparams())
+        dst.writeframes(src.readframes(src.getnframes()) * 2)
+    upload("#load", "track-file", long_track)
+    state(f"s.audioFileName==='{long_track.name}' && s.cuesCount>0 && !s.isAnalyzing && s.duration>8")
+    drag(page, "[data-frame='110']", 0, 4 * row, mobile, .25)
+    state("s.currentTime>4.6 && s.currentTime<5")
+    activate("#play")
+    state("s.currentTime>=5 && s.isPlaying")
+    page.wait_for_selector("[data-frame='120']")
+    activate("#play")
+    activate("#page-prev")
+    page.wait_for_selector("[data-frame='0']")
+    activate("#page-next")
+    page.wait_for_selector("[data-frame='120']")
+    activate("#page-prev")
+    page.wait_for_selector("[data-frame='0']")
+    layout(page, mobile)
+    record("Reject corrupt WAV, load a long take, cross five seconds in playback, turn a sheet and return",
+           "Decode error in notes", "Second sheet starts on frame 120", "Long filename fits")
+    assert not errors, errors
+    bad = [(url, code) for url, code in resources if code >= 400]
+    assert not bad, bad
+    summary = dict(layout=initial_layout, custom_layout=custom_layout, console_errors=0, page_errors=0,
+                   failed_requests=0, exports_verified=len(exports))
+    flow = dict(name=name, route="/?localModel=1", viewport=page.viewport_size, dpr=page.evaluate("devicePixelRatio"),
+                input="touch and keyboard" if mobile else "mouse and keyboard", steps=steps, screenshots=screens,
+                status="pass")
+    return summary, flow, inference, exports
 
 
 def main() -> None:
     QA_DIR.mkdir(parents=True, exist_ok=True)
     httpd, port = start_server()
-    base_url = f"http://127.0.0.1:{port}/?localModel=1"
-    report: dict[str, Any] = {"desktop": {}, "mobile": {}, "exports": {}, "flows": []}
-
-    with tempfile.TemporaryDirectory() as tmp_str:
-        tmp_dir = Path(tmp_str)
-        char_png, sheet_png = build_test_sprites(tmp_dir)
-
+    report = dict(schema_version=1, runner="playwright", target="local-static-dist", flows=[])
+    try:
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-
-            # 1. Desktop Dark (1280x900) — full interactive verification
-            ctx = browser.new_context(
-                viewport={"width": 1280, "height": 900},
-                color_scheme="dark",
-                accept_downloads=True,
-            )
-            page = ctx.new_page()
-            console_errors: list[str] = []
-            page_errors: list[str] = []
-            failed_reqs: list[str] = []
-            page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
-            page.on("pageerror", lambda e: page_errors.append(str(e)))
-            page.on("requestfailed", lambda r: failed_reqs.append(f"{r.url}: {r.failure}"))
-
-            page.goto(base_url, wait_until="networkidle")
-            state0 = wait_studio_ready(page)
-            page.evaluate("() => window.__LIPSYNC_STUDIO_DEMO__.setTime(0.38)")
-            page.wait_for_timeout(120)
-            desktop_dark_layout = measure_layout(page)
-            page.screenshot(path=str(QA_DIR / "desktop-dark.png"))
-            report["flows"].append({"step": "desktop_dark_initial_load", "cues": state0["cuesCount"], "layout": desktop_dark_layout})
-
-            # Desktop Light capture
-            page.get_by_role("button", name="Toggle color theme").click()
-            page.wait_for_timeout(120)
-            page.screenshot(path=str(QA_DIR / "desktop-light.png"))
-            page.get_by_role("button", name="Toggle color theme").click()
-            page.wait_for_timeout(80)
-
-            # Interactive Cue Timeline Editor test (mouse click + swap + drag boundary + split + merge + undo/redo)
-            canvas_box = page.locator(".timeline-canvas-wrap").bounding_box()
-            assert canvas_box is not None
-            cues_before = state0["cues"]
-            dur = state0["duration"]
-            assert len(cues_before) >= 5, f"Expected >=5 cues, got {len(cues_before)}"
-
-            # Pick cue index 2 (middle speech cue) and click its center in the cue row
-            target_idx = 2
-            c_target = cues_before[target_idx]
-            pad_x = 8.0
-            plot_w = canvas_box["width"] - 2 * pad_x
-            click_x = canvas_box["x"] + pad_x + (((c_target["start"] + c_target["end"]) / 2.0) / dur) * plot_w
-            click_y = canvas_box["y"] + canvas_box["height"] - 16.0
-            page.mouse.click(click_x, click_y)
-            page.wait_for_timeout(80)
-            st_sel = page.evaluate("() => window.__lipsyncStudioState")
-            assert st_sel["selectedCueIdx"] == target_idx, f"Expected selected {target_idx}, got {st_sel['selectedCueIdx']}"
-            assert page.locator(".cue-pill").is_visible(), "Selected cue pill not visible"
-
-            # Swap selected cue shape to 'G' (or 'A' if already 'G') via real shape button click
-            new_shape = "G" if c_target["value"] != "G" else "A"
-            page.locator(".shape-strip .shape-btn", has_text=new_shape).click()
-            page.wait_for_timeout(80)
-            st_swap = page.evaluate("() => window.__lipsyncStudioState")
-            assert st_swap["cues"][target_idx]["value"] == new_shape
-            assert st_swap["isEdited"] is True
-            assert st_swap["canUndo"] is True
-
-            # Drag boundary between cue[target_idx] and cue[target_idx+1] right by +1/24s (mouse drag)
-            right_idx = target_idx + 1
-            b_orig = st_swap["cues"][right_idx]["start"]
-            bx = canvas_box["x"] + pad_x + (b_orig / dur) * plot_w
-            by = canvas_box["y"] + canvas_box["height"] - 16.0
-            shift_px = (0.042 / dur) * plot_w
-            page.mouse.move(bx, by)
-            page.mouse.down()
-            page.mouse.move(bx + shift_px, by, steps=6)
-            page.mouse.up()
-            page.wait_for_timeout(80)
-            st_drag = page.evaluate("() => window.__lipsyncStudioState")
-            b_after = st_drag["cues"][right_idx]["start"]
-            assert abs(b_after - b_orig) > 0.01, f"Boundary drag failed: {b_orig} -> {b_after}"
-
-            # Split cue at midpoint of longest cue, then merge back
-            longest_idx = max(range(len(st_drag["cues"])), key=lambda i: st_drag["cues"][i]["end"] - st_drag["cues"][i]["start"])
-            lc = st_drag["cues"][longest_idx]
-            page.evaluate(f"() => window.__LIPSYNC_STUDIO_DEMO__.setTime({(lc['start'] + lc['end']) / 2.0})")
-            n_before_split = st_drag["cuesCount"]
-            page.get_by_role("button", name="Split cue at playhead").click()
-            page.wait_for_timeout(80)
-            st_split = page.evaluate("() => window.__lipsyncStudioState")
-            assert st_split["cuesCount"] == n_before_split + 1, "Split cue did not increase count"
-
-            page.get_by_role("button", name="Merge selected cue with neighbor").click()
-            page.wait_for_timeout(80)
-            st_merge = page.evaluate("() => window.__lipsyncStudioState")
-            assert st_merge["cuesCount"] == n_before_split, "Merge cue did not restore count"
-
-            # Undo twice + Redo once via keyboard shortcuts
-            page.keyboard.press("Meta+z")
-            page.wait_for_timeout(60)
-            st_u1 = page.evaluate("() => window.__lipsyncStudioState")
-            assert st_u1["cuesCount"] == n_before_split + 1
-            assert st_u1["canRedo"] is True
-            page.keyboard.press("Meta+Shift+z")
-            page.wait_for_timeout(60)
-            st_r1 = page.evaluate("() => window.__lipsyncStudioState")
-            assert st_r1["cuesCount"] == n_before_split
-
-            report["flows"].append(
-                {
-                    "step": "desktop_cue_editor_roundtrip",
-                    "swapped_idx": target_idx,
-                    "swapped_to": new_shape,
-                    "boundary_drag": [round(b_orig, 4), round(b_after, 4)],
-                    "split_merge_undo_redo": "PASS",
-                }
-            )
-
-            # Custom Sprite Rig test: built-in Kitsune rig screenshot, then real PNG + 9x1 sheet upload
-            page.get_by_role("button", name="Custom", exact=True).click()
-            page.wait_for_timeout(120)
-            kitsune_ok = page.evaluate(
-                """() => {
-                  const base = document.querySelector(".custom-rig-base");
-                  const mouth = document.querySelector(".custom-rig-mouth");
-                  return Boolean(base && base.complete && base.naturalWidth > 0 && mouth && mouth.complete && mouth.naturalWidth > 0);
-                }"""
-            )
-            assert kitsune_ok, "Built-in Kitsune Sprite Rig images failed to load"
-            page.screenshot(path=str(QA_DIR / "desktop-custom.png"))
-
-            # Test real file upload (character PNG + 9x1 mouth sheet) + placement sliders
-            file_inputs = page.locator(".stage-panel input[type='file']")
-            file_inputs.nth(0).set_input_files(str(char_png))
-            file_inputs.nth(1).set_input_files(str(sheet_png))
-            page.wait_for_timeout(180)
-            st_custom = page.evaluate("() => window.__lipsyncStudioState")
-            assert st_custom["customRigName"] == "hero_char", f"Custom char upload failed: {st_custom['customRigName']}"
-            page.get_by_role("button", name="Adjust mouth position and scale").click()
-            page.wait_for_timeout(80)
-            assert page.locator(".rig-popover").is_visible()
-            page.get_by_role("button", name="Adjust mouth position and scale").click()
-            report["flows"].append({"step": "desktop_custom_rig_upload", "rig_name": st_custom["customRigName"], "status": "PASS"})
-
-            # Test ALL 11 real exports with our edited cue (target_idx -> new_shape) active!
-            # First ensure cue[target_idx] still has new_shape
-            cur_cues = page.evaluate("() => window.__lipsyncStudioState.cues")
-            assert cur_cues[target_idx]["value"] == new_shape
-
-            export_targets = [
-                ("png-zip", ".zip"),
-                ("ae", ".jsx"),
-                ("moho", ".dat"),
-                ("spine", ".json"),
-                ("unity", ".anim"),
-                ("godot", ".tres"),
-                ("blender", ".py"),
-                ("live2d", ".json"),
-                ("json", ".json"),
-                ("tsv", ".tsv"),
-                ("xml", ".xml"),
-            ]
-            for key, ext in export_targets:
-                with page.expect_download(timeout=15000) as dl_info:
-                    page.locator(f"[data-export='{key}']").click()
-                dl = dl_info.value
-                out_file = tmp_dir / dl.suggested_filename
-                dl.save_as(str(out_file))
-                size_bytes = out_file.stat().st_size
-                assert out_file.name.endswith(ext), f"{key}: unexpected filename {out_file.name}"
-                assert size_bytes > 40, f"{key}: tiny download ({size_bytes} bytes)"
-
-                if key == "png-zip":
-                    with zipfile.ZipFile(out_file, "r") as zf:
-                        assert zf.testzip() is None, "PNG zip CRC test failed"
-                        names = zf.namelist()
-                        pngs = [n for n in names if n.endswith(".png")]
-                        assert len(pngs) >= 20, f"Expected >=20 frames, got {len(pngs)}"
-                        assert "cues.json" in names
-                        cues_j = json.loads(zf.read("cues.json").decode("utf-8"))
-                        assert cues_j["mouthCues"][target_idx]["value"] == new_shape
-                        sample_img = Image.open(io.BytesIO(zf.read(pngs[0])))
-                        assert sample_img.size == (512, 512) and sample_img.mode == "RGBA"
-                        # Verify actual transparency in corners and opaque pixels inside
-                        assert sample_img.getpixel((0, 0))[3] == 0, "PNG corner is not transparent!"
-                        alpha_extrema = sample_img.getchannel("A").getextrema()
-                        assert alpha_extrema[1] == 255, "PNG has no opaque pixels!"
-                        report["exports"][key] = {
-                            "file": out_file.name,
-                            "bytes": size_bytes,
-                            "frames": len(pngs),
-                            "rgba_transparent": True,
-                        }
-                else:
-                    txt = out_file.read_text(encoding="utf-8")
-                    if key == "ae":
-                        assert "app.beginUndoGroup" in txt and "KeyframeInterpolationType.HOLD" in txt
-                        assert f'"{new_shape}"' in txt
-                    elif key == "moho":
-                        assert txt.startswith("MohoSwitch1\n") and f" {new_shape}\n" in txt
-                    elif key == "spine":
-                        sp = json.loads(txt)
-                        assert sp["skeleton"]["spine"].startswith("4.")
-                        assert any(k["name"] == f"mouth_{new_shape}" for k in sp["animations"][next(iter(sp["animations"]))]["slots"]["mouth"]["attachment"])
-                    elif key == "unity":
-                        assert "%YAML 1.1" in txt and "AnimationClip:" in txt
-                    elif key == "godot":
-                        assert "[gd_resource type=\"Animation\"" in txt and f'"{new_shape}"' in txt
-                    elif key == "blender":
-                        assert "import bpy" in txt and f'"{new_shape}"' in txt
-                    elif key == "json":
-                        j = json.loads(txt)
-                        assert j["mouthCues"][target_idx]["value"] == new_shape
-                    elif key == "tsv":
-                        assert f"\t{new_shape}" in txt
-                    elif key == "xml":
-                        assert f">{new_shape}</mouthCue>" in txt
-                    report["exports"][key] = {"file": out_file.name, "bytes": size_bytes}
-
-            # Denoise mode toggle test (On -> Off -> Auto)
-            for mode_label, mode_val in [("On", "on"), ("Off", "off"), ("Auto", "auto")]:
-                page.locator("[aria-label='Denoise mode'] button", has_text=mode_label).click()
-                page.wait_for_function(
-                    f"() => window.__lipsyncStudioState.denoiseMode === '{mode_val}' && !window.__lipsyncStudioState.isAnalyzing",
-                    timeout=15000,
-                )
-            report["flows"].append({"step": "desktop_denoise_toggle", "status": "PASS"})
-
-            assert len(console_errors) == 0, f"Desktop console errors: {console_errors}"
-            assert len(page_errors) == 0, f"Desktop page errors: {page_errors}"
-            assert len(failed_reqs) == 0, f"Desktop failed requests: {failed_reqs}"
-            assert not desktop_dark_layout["horizontalOverflow"], f"Desktop horizontal overflow: {desktop_dark_layout}"
-            assert len(desktop_dark_layout["clippedButtons"]) == 0, f"Desktop clipped buttons: {desktop_dark_layout['clippedButtons']}"
-            report["desktop"] = {
-                "layout": desktop_dark_layout,
-                "console_errors": 0,
-                "page_errors": 0,
-                "failed_requests": 0,
-                "exports_verified": len(report["exports"]),
-            }
-            ctx.close()
-
-            # 2. Mobile Dark (390x844)
-            mctx = browser.new_context(
-                viewport={"width": 390, "height": 844},
-                color_scheme="dark",
-                has_touch=True,
-                is_mobile=True,
-                accept_downloads=True,
-            )
-            mpage = mctx.new_page()
-            m_console: list[str] = []
-            m_page_err: list[str] = []
-            mpage.on("console", lambda m: m_console.append(m.text) if m.type == "error" else None)
-            mpage.on("pageerror", lambda e: m_page_err.append(str(e)))
-            mpage.goto(base_url, wait_until="networkidle")
-            m_state = wait_studio_ready(mpage)
-            mpage.evaluate("() => window.__LIPSYNC_STUDIO_DEMO__.setTime(0.38)")
-            mpage.wait_for_timeout(120)
-            mobile_layout = measure_layout(mpage)
-            mpage.screenshot(path=str(QA_DIR / "mobile-dark.png"))
-
-            # Verify mobile sheet opens and shows Export + Denoise + Visemes cleanly
-            mpage.get_by_role("button", name="Open export and visemes").click()
-            mpage.wait_for_timeout(100)
-            assert mpage.locator(".mobile-sheet").is_visible()
-            assert mpage.locator(".mobile-sheet [data-export='png-zip']").is_visible()
-            assert mpage.locator(".mobile-sheet [data-export='ae']").is_visible()
-            mpage.get_by_role("button", name="Close panel").click()
-            mpage.wait_for_timeout(80)
-            assert not mpage.locator(".mobile-sheet").is_visible()
-
-            # Verify Custom Rig on 390x844 mobile has zero overflow or clipped toolbar
-            mpage.get_by_role("button", name="Custom", exact=True).click()
-            mpage.wait_for_timeout(120)
-            mobile_custom_layout = measure_layout(mpage)
-            assert not mobile_custom_layout["horizontalOverflow"], f"Mobile custom overflow: {mobile_custom_layout}"
-            assert len(mobile_custom_layout["clippedButtons"]) == 0, f"Mobile custom clipped: {mobile_custom_layout['clippedButtons']}"
-            mpage.screenshot(path=str(QA_DIR / "mobile-custom.png"))
-
-            assert len(m_console) == 0, f"Mobile console errors: {m_console}"
-            assert len(m_page_err) == 0, f"Mobile page errors: {m_page_err}"
-            assert not mobile_layout["horizontalOverflow"], f"Mobile horizontal overflow: {mobile_layout}"
-            assert len(mobile_layout["clippedButtons"]) == 0, f"Mobile clipped buttons: {mobile_layout['clippedButtons']}"
-            report["mobile"] = {
-                "layout": mobile_layout,
-                "console_errors": 0,
-                "page_errors": 0,
-                "cues": m_state["cuesCount"],
-                "sheet_open_close": "PASS",
-            }
-            report["flows"].append({"step": "mobile_dark_load_and_sheet", "layout": mobile_layout, "status": "PASS"})
-            mctx.close()
+            browser = p.chromium.launch(args=["--disable-webgpu", "--use-fake-device-for-media-stream"])
+            for name, w, h in [("desktop", 1280, 900), ("mobile", 390, 844)]:
+                mobile = name == "mobile"
+                page = browser.new_page(viewport=dict(width=w,height=h), has_touch=mobile, is_mobile=mobile,
+                                        device_scale_factor=3 if mobile else 1, accept_downloads=True)
+                with tempfile.TemporaryDirectory() as td:
+                    result, flow, signatures, exports = exercise(page, f"http://127.0.0.1:{port}/?localModel=1", Path(td), mobile)
+                assert report.setdefault("exports", exports) == exports, exports
+                assert report.setdefault("inference", signatures) == signatures, signatures
+                report[name] = result
+                report["flows"].append(flow)
+                page.close()
             browser.close()
-
-    httpd.shutdown()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    report["identical_exports_and_cues_across_viewports"] = True
     (QA_DIR / "frontend-review.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(report, indent=2))
-    print("STUDIO_V2_QA_PASS")
+    print("Studio desktop and mobile passed. See qa/frontend-review.json")
 
 
 if __name__ == "__main__":

@@ -1,16 +1,778 @@
 {
+  "schema_version": 1,
+  "runner": "playwright",
+  "target": "local-static-dist",
+  "flows": [
+    {
+      "name": "desktop",
+      "route": "/?localModel=1",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "dpr": 1,
+      "input": "mouse and keyboard",
+      "steps": [
+        {
+          "action": "Open EN with local models",
+          "assertions": [
+            "Offline, streaming and WASM resources loaded",
+            "34 cues",
+            "Controls visible without horizontal scrolling"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Step forward, back, play, pause and set 12, 30, 24 fps",
+          "assertions": [
+            "One frame at 24 fps",
+            "Three columns with 20, 50 and 40 rows",
+            "All 34 cue letters at every rate"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Toggle scrub twice, change cue 20 to D, move boundary 21 and reset",
+          "assertions": [
+            "Active D card",
+            "Two rows earlier",
+            "Original cues restored"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Select cue 2, swap B to G, drag boundary 3, scrub, split, merge, undo and redo",
+          "assertions": [
+            "Contiguous boundary",
+            "34 to 35 to 34 cues",
+            "Redo preserves edit"
+          ],
+          "status": "pass",
+          "boundary": [
+            0.54,
+            0.5783
+          ]
+        },
+        {
+          "action": "Select Yours, drag the registration cross and scale handle, hide guide and restore",
+          "assertions": [
+            "Kitsune artwork loaded",
+            "Position and size changed",
+            "Guide toggled",
+            "Original placement restored"
+          ],
+          "status": "pass",
+          "labels": [
+            "Base PNG",
+            "Mouth files",
+            "Mouth sheet"
+          ]
+        },
+        {
+          "action": "Load base character, individual X sprite, then nine-mouth PNG strip",
+          "assertions": [
+            "Custom name hero_char",
+            "Individual sprite replaced",
+            "64 px cells decoded"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Download each of the eleven formats",
+          "assertions": [
+            "SENT filename updates",
+            "G edit in cue-based formats",
+            "99-frame transparent ZIP and CRC",
+            "Live2D curves and Unity animation"
+          ],
+          "status": "pass",
+          "formats": [
+            "png-zip",
+            "ae",
+            "moho",
+            "spine",
+            "unity",
+            "godot",
+            "blender",
+            "live2d",
+            "json",
+            "tsv",
+            "xml"
+          ]
+        },
+        {
+          "action": "Toggle noise on, off, auto. Select JA, ES, SWEEP, EN, Mira and Otto",
+          "assertions": [
+            "Each scene analyzed",
+            "Auto restores initial cue signature"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Start and stop live mic with a simulated microphone playing hello_studio.wav",
+          "assertions": [
+            "AudioWorklet and streaming inference",
+            "All three mouth curves respond"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Reject corrupt WAV, load a long take, cross five seconds in playback, turn a sheet and return",
+          "assertions": [
+            "Decode error in notes",
+            "Second sheet starts on frame 120",
+            "Long filename fits"
+          ],
+          "status": "pass"
+        }
+      ],
+      "screenshots": [
+        "qa/desktop.png",
+        "qa/desktop-edit.png",
+        "qa/desktop-custom.png"
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "mobile",
+      "route": "/?localModel=1",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dpr": 3,
+      "input": "touch and keyboard",
+      "steps": [
+        {
+          "action": "Open EN with local models",
+          "assertions": [
+            "Offline, streaming and WASM resources loaded",
+            "34 cues",
+            "Controls visible without horizontal scrolling"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Step forward, back, play, pause and set 12, 30, 24 fps",
+          "assertions": [
+            "One frame at 24 fps",
+            "Three columns with 20, 50 and 40 rows",
+            "All 34 cue letters at every rate"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Toggle scrub twice, change cue 20 to D, move boundary 21 and reset",
+          "assertions": [
+            "Active D card",
+            "Start nudges",
+            "Original cues restored"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Select cue 2, swap B to G, drag boundary 3, scrub, split, merge, undo and redo",
+          "assertions": [
+            "Contiguous boundary",
+            "34 to 35 to 34 cues",
+            "Redo preserves edit"
+          ],
+          "status": "pass",
+          "boundary": [
+            0.54,
+            0.5783
+          ]
+        },
+        {
+          "action": "Select Yours, drag the registration cross and scale handle, hide guide and restore",
+          "assertions": [
+            "Kitsune artwork loaded",
+            "Position and size changed",
+            "Guide toggled",
+            "Original placement restored"
+          ],
+          "status": "pass",
+          "labels": [
+            "Base PNG",
+            "Mouth files",
+            "Mouth sheet"
+          ]
+        },
+        {
+          "action": "Load base character, individual X sprite, then nine-mouth PNG strip",
+          "assertions": [
+            "Custom name hero_char",
+            "Individual sprite replaced",
+            "64 px cells decoded"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Download each of the eleven formats",
+          "assertions": [
+            "SENT filename updates",
+            "G edit in cue-based formats",
+            "99-frame transparent ZIP and CRC",
+            "Live2D curves and Unity animation"
+          ],
+          "status": "pass",
+          "formats": [
+            "png-zip",
+            "ae",
+            "moho",
+            "spine",
+            "unity",
+            "godot",
+            "blender",
+            "live2d",
+            "json",
+            "tsv",
+            "xml"
+          ]
+        },
+        {
+          "action": "Toggle noise on, off, auto. Select JA, ES, SWEEP, EN, Mira and Otto",
+          "assertions": [
+            "Each scene analyzed",
+            "Auto restores initial cue signature"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Start and stop live mic with a simulated microphone playing hello_studio.wav",
+          "assertions": [
+            "AudioWorklet and streaming inference",
+            "All three mouth curves respond"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Reject corrupt WAV, load a long take, cross five seconds in playback, turn a sheet and return",
+          "assertions": [
+            "Decode error in notes",
+            "Second sheet starts on frame 120",
+            "Long filename fits"
+          ],
+          "status": "pass"
+        }
+      ],
+      "screenshots": [
+        "qa/mobile-first.png",
+        "qa/mobile.png",
+        "qa/mobile-custom.png"
+      ],
+      "status": "pass"
+    }
+  ],
+  "exports": {
+    "png-zip": {
+      "file": "hello_studio_24fps_png.zip",
+      "bytes": 1914449,
+      "sha256": "c20b8bb4230ef7703d2b793c44284446fab3a30766a87f8c56d196a5d00af2dd",
+      "frames": 99,
+      "rgba_transparent": true
+    },
+    "ae": {
+      "file": "hello_studio_ae.jsx",
+      "bytes": 2806,
+      "sha256": "f862f2cfb9a8150ea9b845cdc2538f495690268e13a65af9adba0562a9f9a2b0"
+    },
+    "moho": {
+      "file": "hello_studio.dat",
+      "bytes": 181,
+      "sha256": "8569d1801ca5b715885252f3c511a952c7b72d76073769034598c2604688fc81"
+    },
+    "spine": {
+      "file": "hello_studio_spine.json",
+      "bytes": 4415,
+      "sha256": "66e9debc4ab81da28a2e4c9805a084c8947a66f39d780fa4418902256dca3564"
+    },
+    "unity": {
+      "file": "hello_studio.anim",
+      "bytes": 129905,
+      "sha256": "aead749e1b08aeea2154423b6e716707144545215b39db65ac7de026e9d06b93"
+    },
+    "godot": {
+      "file": "hello_studio.tres",
+      "bytes": 859,
+      "sha256": "0ab9330ed9ac3553a6c45a5528a0fe3467b1075b5b0d6d50a2761327ef922692"
+    },
+    "blender": {
+      "file": "hello_studio_blender.py",
+      "bytes": 1876,
+      "sha256": "2bd4e682a671b76ef7ad9bec1f31d7b9ed78e813ed88b68e41510bcf0345e120"
+    },
+    "live2d": {
+      "file": "hello_studio_live2d.json",
+      "bytes": 57309,
+      "sha256": "ef819507f01921184d601e62ec274219e4ad4d0e6460eac08499f51eba316660"
+    },
+    "json": {
+      "file": "hello_studio.json",
+      "bytes": 2527,
+      "sha256": "52cffc2b5f574bdb2f215849695546f48daeecdce189fb13faad29a99ae797be"
+    },
+    "tsv": {
+      "file": "hello_studio.tsv",
+      "bytes": 238,
+      "sha256": "7861902b2723fac43a57c12a64c36223d44ca587522ecee2173d93ad8f5d08c9"
+    },
+    "xml": {
+      "file": "hello_studio.xml",
+      "bytes": 1936,
+      "sha256": "04b91b538ca1443707128becd99b828ea425501e2cf09db0751769a48314c306"
+    }
+  },
+  "inference": {
+    "en": {
+      "file": "hello_studio.wav",
+      "cues": 34,
+      "mode": "auto",
+      "sha256": "4e30ca50ab89acb5ea0c65d308fd4e32d1eeff40c05b153a6694cee729a82e86"
+    },
+    "en-on": {
+      "file": "hello_studio.wav",
+      "cues": 38,
+      "mode": "on",
+      "sha256": "d302d479cd2e442a206421521682e729d74d98dd78c726cfc64492befed0e669"
+    },
+    "en-off": {
+      "file": "hello_studio.wav",
+      "cues": 34,
+      "mode": "off",
+      "sha256": "5a1a2a3884dc2b4e011c5e4eac3de05620f2099bbe8d5ad349d17206bd8f8383"
+    },
+    "en-auto": {
+      "file": "hello_studio.wav",
+      "cues": 34,
+      "mode": "auto",
+      "sha256": "4e30ca50ab89acb5ea0c65d308fd4e32d1eeff40c05b153a6694cee729a82e86"
+    },
+    "ja": {
+      "file": "ja_demo.wav",
+      "cues": 35,
+      "mode": "auto",
+      "sha256": "cc639cea8ce3feaf8112c7d057ab87a8884d6ff4266b78cfb9238f27c932eceb"
+    },
+    "es": {
+      "file": "es_demo.wav",
+      "cues": 39,
+      "mode": "auto",
+      "sha256": "d73ed543fafe7fd822e4563649c0c29dca872bb7c10685689b9721f7b2b1b45a"
+    },
+    "sweep": {
+      "file": "phoneme_sweep.wav",
+      "cues": 9,
+      "mode": "auto",
+      "sha256": "94ddd6bbe969e1a815ff479670e2faf7f2c9cc573b082e2ebfefdad27d3ff2ff"
+    }
+  },
   "desktop": {
     "layout": {
-      "viewport": {
-        "w": 1280,
-        "h": 900
-      },
       "scrollWidth": 1280,
-      "clientWidth": 1280,
+      "height": 900,
       "horizontalOverflow": false,
-      "visibleWordCount": 54,
-      "canvasAreaPct": 56.9,
-      "clippedButtons": []
+      "clippedButtons": [],
+      "blocked": [],
+      "targets": {
+        "\u25c0|": [
+          44,
+          44
+        ],
+        "play": [
+          58,
+          58
+        ],
+        "|\u25b6": [
+          44,
+          44
+        ],
+        "shape-X": [
+          85,
+          106
+        ],
+        "shape-A": [
+          82,
+          104
+        ],
+        "shape-B": [
+          83,
+          105
+        ],
+        "shape-C": [
+          82,
+          104
+        ],
+        "shape-D": [
+          82,
+          104
+        ],
+        "shape-E": [
+          83,
+          105
+        ],
+        "shape-F": [
+          82,
+          104
+        ],
+        "shape-G": [
+          83,
+          105
+        ],
+        "shape-H": [
+          82,
+          104
+        ],
+        "load": [
+          107,
+          36
+        ],
+        "mic": [
+          108,
+          36
+        ],
+        "sample-en": [
+          40,
+          24
+        ],
+        "sample-ja": [
+          40,
+          24
+        ],
+        "sample-es": [
+          40,
+          24
+        ],
+        "sample-sweep": [
+          68,
+          24
+        ],
+        "style-editorial": [
+          59,
+          24
+        ],
+        "style-indie": [
+          59,
+          24
+        ],
+        "style-custom": [
+          68,
+          24
+        ],
+        "fps-12": [
+          40,
+          24
+        ],
+        "fps-24": [
+          40,
+          24
+        ],
+        "fps-30": [
+          40,
+          24
+        ],
+        "noise-auto": [
+          59,
+          23
+        ],
+        "noise-on": [
+          40,
+          23
+        ],
+        "noise-off": [
+          49,
+          23
+        ],
+        "xsheet": [
+          370,
+          584
+        ],
+        "split": [
+          59,
+          40
+        ],
+        "merge": [
+          59,
+          40
+        ],
+        "undo": [
+          51,
+          40
+        ],
+        "redo": [
+          51,
+          40
+        ],
+        "reset": [
+          59,
+          40
+        ],
+        "scrub": [
+          80,
+          40
+        ],
+        "export-png-zip": [
+          188,
+          26
+        ],
+        "export-ae": [
+          152,
+          26
+        ],
+        "export-moho": [
+          118,
+          25
+        ],
+        "export-spine": [
+          92,
+          25
+        ],
+        "export-unity": [
+          92,
+          25
+        ],
+        "export-godot": [
+          92,
+          25
+        ],
+        "export-blender": [
+          152,
+          26
+        ],
+        "export-live2d": [
+          118,
+          25
+        ],
+        "export-json": [
+          92,
+          25
+        ],
+        "export-tsv": [
+          92,
+          25
+        ],
+        "export-xml": [
+          92,
+          25
+        ]
+      }
+    },
+    "custom_layout": {
+      "scrollWidth": 1280,
+      "height": 900,
+      "horizontalOverflow": false,
+      "clippedButtons": [],
+      "blocked": [],
+      "targets": {
+        "cross": [
+          46,
+          46
+        ],
+        "scale-handle": [
+          46,
+          46
+        ],
+        "load-base": [
+          112,
+          44
+        ],
+        "load-sprites": [
+          112,
+          44
+        ],
+        "load-sheet": [
+          112,
+          44
+        ],
+        "guide": [
+          112,
+          44
+        ],
+        "restore-rig": [
+          112,
+          44
+        ],
+        "\u25c0|": [
+          44,
+          44
+        ],
+        "play": [
+          58,
+          58
+        ],
+        "|\u25b6": [
+          44,
+          44
+        ],
+        "shape-X": [
+          85,
+          106
+        ],
+        "shape-A": [
+          82,
+          104
+        ],
+        "shape-B": [
+          83,
+          105
+        ],
+        "shape-C": [
+          82,
+          104
+        ],
+        "shape-D": [
+          82,
+          104
+        ],
+        "shape-E": [
+          83,
+          105
+        ],
+        "shape-F": [
+          82,
+          104
+        ],
+        "shape-G": [
+          83,
+          105
+        ],
+        "shape-H": [
+          82,
+          104
+        ],
+        "load": [
+          107,
+          36
+        ],
+        "mic": [
+          108,
+          36
+        ],
+        "sample-en": [
+          40,
+          24
+        ],
+        "sample-ja": [
+          40,
+          24
+        ],
+        "sample-es": [
+          40,
+          24
+        ],
+        "sample-sweep": [
+          68,
+          24
+        ],
+        "style-editorial": [
+          59,
+          24
+        ],
+        "style-indie": [
+          59,
+          24
+        ],
+        "style-custom": [
+          68,
+          24
+        ],
+        "fps-12": [
+          40,
+          24
+        ],
+        "fps-24": [
+          40,
+          24
+        ],
+        "fps-30": [
+          40,
+          24
+        ],
+        "noise-auto": [
+          59,
+          23
+        ],
+        "noise-on": [
+          40,
+          23
+        ],
+        "noise-off": [
+          49,
+          23
+        ],
+        "xsheet": [
+          370,
+          584
+        ],
+        "split": [
+          59,
+          40
+        ],
+        "merge": [
+          59,
+          40
+        ],
+        "undo": [
+          51,
+          40
+        ],
+        "redo": [
+          51,
+          40
+        ],
+        "reset": [
+          59,
+          40
+        ],
+        "scrub": [
+          80,
+          40
+        ],
+        "export-png-zip": [
+          188,
+          26
+        ],
+        "export-ae": [
+          152,
+          26
+        ],
+        "export-moho": [
+          118,
+          25
+        ],
+        "export-spine": [
+          92,
+          25
+        ],
+        "export-unity": [
+          92,
+          25
+        ],
+        "export-godot": [
+          92,
+          25
+        ],
+        "export-blender": [
+          152,
+          26
+        ],
+        "export-live2d": [
+          118,
+          25
+        ],
+        "export-json": [
+          92,
+          25
+        ],
+        "export-tsv": [
+          92,
+          25
+        ],
+        "export-xml": [
+          92,
+          25
+        ]
+      }
     },
     "console_errors": 0,
     "page_errors": 0,
@@ -19,121 +781,455 @@
   },
   "mobile": {
     "layout": {
-      "viewport": {
-        "w": 390,
-        "h": 844
-      },
       "scrollWidth": 390,
-      "clientWidth": 390,
+      "height": 2779,
       "horizontalOverflow": false,
-      "visibleWordCount": 24,
-      "canvasAreaPct": 67,
-      "clippedButtons": []
+      "clippedButtons": [],
+      "blocked": [],
+      "targets": {
+        "\u25c0|": [
+          44,
+          44
+        ],
+        "play": [
+          58,
+          58
+        ],
+        "|\u25b6": [
+          44,
+          44
+        ],
+        "shape-X": [
+          68,
+          84
+        ],
+        "shape-A": [
+          65,
+          82
+        ],
+        "shape-B": [
+          66,
+          82
+        ],
+        "shape-C": [
+          65,
+          82
+        ],
+        "shape-D": [
+          65,
+          82
+        ],
+        "shape-E": [
+          66,
+          82
+        ],
+        "shape-F": [
+          65,
+          82
+        ],
+        "shape-G": [
+          66,
+          82
+        ],
+        "shape-H": [
+          65,
+          82
+        ],
+        "load": [
+          107,
+          44
+        ],
+        "mic": [
+          108,
+          44
+        ],
+        "sample-en": [
+          44,
+          45
+        ],
+        "sample-ja": [
+          44,
+          45
+        ],
+        "sample-es": [
+          44,
+          45
+        ],
+        "sample-sweep": [
+          62,
+          45
+        ],
+        "style-editorial": [
+          54,
+          45
+        ],
+        "style-indie": [
+          54,
+          45
+        ],
+        "style-custom": [
+          62,
+          45
+        ],
+        "fps-12": [
+          44,
+          45
+        ],
+        "fps-24": [
+          44,
+          45
+        ],
+        "fps-30": [
+          44,
+          45
+        ],
+        "noise-auto": [
+          54,
+          44
+        ],
+        "noise-on": [
+          44,
+          44
+        ],
+        "noise-off": [
+          46,
+          44
+        ],
+        "xsheet": [
+          330,
+          640
+        ],
+        "split": [
+          77,
+          44
+        ],
+        "merge": [
+          77,
+          44
+        ],
+        "undo": [
+          77,
+          44
+        ],
+        "redo": [
+          77,
+          44
+        ],
+        "reset": [
+          161,
+          44
+        ],
+        "scrub": [
+          161,
+          44
+        ],
+        "prev": [
+          77,
+          44
+        ],
+        "next": [
+          77,
+          44
+        ],
+        "earlier": [
+          77,
+          44
+        ],
+        "later": [
+          77,
+          44
+        ],
+        "export-png-zip": [
+          322,
+          46
+        ],
+        "export-ae": [
+          322,
+          46
+        ],
+        "export-moho": [
+          322,
+          46
+        ],
+        "export-spine": [
+          322,
+          46
+        ],
+        "export-unity": [
+          322,
+          46
+        ],
+        "export-godot": [
+          322,
+          46
+        ],
+        "export-blender": [
+          322,
+          46
+        ],
+        "export-live2d": [
+          322,
+          46
+        ],
+        "export-json": [
+          322,
+          46
+        ],
+        "export-tsv": [
+          322,
+          46
+        ],
+        "export-xml": [
+          322,
+          46
+        ]
+      }
+    },
+    "custom_layout": {
+      "scrollWidth": 390,
+      "height": 2880,
+      "horizontalOverflow": false,
+      "clippedButtons": [],
+      "blocked": [],
+      "targets": {
+        "cross": [
+          46,
+          46
+        ],
+        "scale-handle": [
+          46,
+          46
+        ],
+        "load-base": [
+          83,
+          44
+        ],
+        "load-sprites": [
+          83,
+          44
+        ],
+        "load-sheet": [
+          83,
+          44
+        ],
+        "guide": [
+          83,
+          44
+        ],
+        "restore-rig": [
+          172,
+          44
+        ],
+        "size-minus": [
+          83,
+          44
+        ],
+        "size-plus": [
+          83,
+          44
+        ],
+        "\u25c0|": [
+          44,
+          44
+        ],
+        "play": [
+          58,
+          58
+        ],
+        "|\u25b6": [
+          44,
+          44
+        ],
+        "shape-X": [
+          68,
+          84
+        ],
+        "shape-A": [
+          65,
+          82
+        ],
+        "shape-B": [
+          66,
+          82
+        ],
+        "shape-C": [
+          65,
+          82
+        ],
+        "shape-D": [
+          65,
+          82
+        ],
+        "shape-E": [
+          66,
+          82
+        ],
+        "shape-F": [
+          65,
+          82
+        ],
+        "shape-G": [
+          66,
+          82
+        ],
+        "shape-H": [
+          65,
+          82
+        ],
+        "load": [
+          107,
+          44
+        ],
+        "mic": [
+          108,
+          44
+        ],
+        "sample-en": [
+          44,
+          45
+        ],
+        "sample-ja": [
+          44,
+          45
+        ],
+        "sample-es": [
+          44,
+          45
+        ],
+        "sample-sweep": [
+          62,
+          45
+        ],
+        "style-editorial": [
+          54,
+          45
+        ],
+        "style-indie": [
+          54,
+          45
+        ],
+        "style-custom": [
+          62,
+          45
+        ],
+        "fps-12": [
+          44,
+          45
+        ],
+        "fps-24": [
+          44,
+          45
+        ],
+        "fps-30": [
+          44,
+          45
+        ],
+        "noise-auto": [
+          54,
+          44
+        ],
+        "noise-on": [
+          44,
+          44
+        ],
+        "noise-off": [
+          46,
+          44
+        ],
+        "xsheet": [
+          330,
+          640
+        ],
+        "split": [
+          77,
+          44
+        ],
+        "merge": [
+          77,
+          44
+        ],
+        "undo": [
+          77,
+          44
+        ],
+        "redo": [
+          77,
+          44
+        ],
+        "reset": [
+          161,
+          44
+        ],
+        "scrub": [
+          161,
+          44
+        ],
+        "prev": [
+          77,
+          44
+        ],
+        "next": [
+          77,
+          44
+        ],
+        "earlier": [
+          77,
+          44
+        ],
+        "later": [
+          77,
+          44
+        ],
+        "export-png-zip": [
+          322,
+          46
+        ],
+        "export-ae": [
+          322,
+          46
+        ],
+        "export-moho": [
+          322,
+          46
+        ],
+        "export-spine": [
+          322,
+          46
+        ],
+        "export-unity": [
+          322,
+          46
+        ],
+        "export-godot": [
+          322,
+          46
+        ],
+        "export-blender": [
+          322,
+          46
+        ],
+        "export-live2d": [
+          322,
+          46
+        ],
+        "export-json": [
+          322,
+          46
+        ],
+        "export-tsv": [
+          322,
+          46
+        ],
+        "export-xml": [
+          322,
+          46
+        ]
+      }
     },
     "console_errors": 0,
     "page_errors": 0,
-    "cues": 34,
-    "sheet_open_close": "PASS"
+    "failed_requests": 0,
+    "exports_verified": 11
   },
-  "exports": {
-    "png-zip": {
-      "file": "hello_studio_24fps_png.zip",
-      "bytes": 1914449,
-      "frames": 99,
-      "rgba_transparent": true
-    },
-    "ae": {
-      "file": "hello_studio_ae.jsx",
-      "bytes": 2806
-    },
-    "moho": {
-      "file": "hello_studio.dat",
-      "bytes": 181
-    },
-    "spine": {
-      "file": "hello_studio_spine.json",
-      "bytes": 4415
-    },
-    "unity": {
-      "file": "hello_studio.anim",
-      "bytes": 129905
-    },
-    "godot": {
-      "file": "hello_studio.tres",
-      "bytes": 859
-    },
-    "blender": {
-      "file": "hello_studio_blender.py",
-      "bytes": 1876
-    },
-    "live2d": {
-      "file": "hello_studio_live2d.json",
-      "bytes": 57309
-    },
-    "json": {
-      "file": "hello_studio.json",
-      "bytes": 2527
-    },
-    "tsv": {
-      "file": "hello_studio.tsv",
-      "bytes": 238
-    },
-    "xml": {
-      "file": "hello_studio.xml",
-      "bytes": 1936
-    }
-  },
-  "flows": [
-    {
-      "step": "desktop_dark_initial_load",
-      "cues": 34,
-      "layout": {
-        "viewport": {
-          "w": 1280,
-          "h": 900
-        },
-        "scrollWidth": 1280,
-        "clientWidth": 1280,
-        "horizontalOverflow": false,
-        "visibleWordCount": 54,
-        "canvasAreaPct": 56.9,
-        "clippedButtons": []
-      }
-    },
-    {
-      "step": "desktop_cue_editor_roundtrip",
-      "swapped_idx": 2,
-      "swapped_to": "G",
-      "boundary_drag": [
-        0.54,
-        0.5783
-      ],
-      "split_merge_undo_redo": "PASS"
-    },
-    {
-      "step": "desktop_custom_rig_upload",
-      "rig_name": "hero_char",
-      "status": "PASS"
-    },
-    {
-      "step": "desktop_denoise_toggle",
-      "status": "PASS"
-    },
-    {
-      "step": "mobile_dark_load_and_sheet",
-      "layout": {
-        "viewport": {
-          "w": 390,
-          "h": 844
-        },
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "horizontalOverflow": false,
-        "visibleWordCount": 24,
-        "canvasAreaPct": 67,
-        "clippedButtons": []
-      },
-      "status": "PASS"
-    }
-  ]
+  "identical_exports_and_cues_across_viewports": true
 }
