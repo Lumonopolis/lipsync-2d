@@ -1,6 +1,14 @@
 name: Deploy Studio to GitHub Pages
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "packages/lipsync-2d-web/**"
+      - "docs/assets/lipsync-2d-showcase.mp4"
+      - "docs/assets/studio-preview.png"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +36,11 @@ jobs:
         env:
           VITE_BASE: /lipsync-2d/
         run: npm install && npm run build
+      - name: Bundle showcase player media
+        run: |
+          mkdir -p web/dist/showcase
+          cp docs/assets/lipsync-2d-showcase.mp4 web/dist/showcase/showcase.mp4
+          cp docs/assets/studio-preview.png web/dist/showcase/poster.png
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

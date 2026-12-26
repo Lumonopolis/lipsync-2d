@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>lipsync-2d — 28.6 s Studio Showcase (EN / JA / ES Audio)</title>
+    <meta name="description" content="Watch lipsync-2d analyze real English, Japanese, and Spanish dialogue on an animator's light table and exposure sheet, edit a cue live, swap in a custom character rig, and export to After Effects." />
+    <meta property="og:type" content="video.other" />
+    <meta property="og:title" content="lipsync-2d — 28.6 s Studio Showcase (EN / JA / ES Audio)" />
+    <meta property="og:image" content="https://lumonopolis.github.io/lipsync-2d/showcase/poster.png" />
+    <style>
+      :root { --desk: #1d2629; --sheet: #f7f8f4; --card: #eeeee6; --ink: #2b2f34; --muted: #b7c6cc; --print: #5f9fb0; --carmine: #c8323c; }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body { min-height: 100svh; background: var(--desk); color: var(--sheet); font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; flex-direction: column; align-items: center; padding: 24px 16px 40px; }
+      main { width: 100%; max-width: 1080px; background: #243034; border: 1px solid rgba(169,205,214,.25); border-radius: 6px; padding: 20px; box-shadow: 0 20px 48px rgba(0,0,0,.45); }
+      header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid rgba(169,205,214,.2); margin-bottom: 16px; }
+      h1 { font-size: clamp(19px, 2.8vw, 24px); font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--sheet); }
+      nav { display: flex; flex-wrap: wrap; gap: 10px; }
+      a.btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 3px; border: 1px solid rgba(247,248,244,.3); text-decoration: none; font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sheet); background: rgba(255,255,255,.05); }
+      a.btn.primary { background: var(--card); border-color: var(--card); color: var(--ink); }
+      .frame { width: 100%; aspect-ratio: 16 / 9; background: #101517; border: 1px solid rgba(169,205,214,.22); border-radius: 4px; overflow: hidden; }
+      video { display: block; width: 100%; height: 100%; object-fit: contain; }
+      footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+      footer a { color: var(--sheet); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>LIPSYNC-2D · Showcase Film</h1>
+        <nav aria-label="Links">
+          <a class="btn primary" href="../">Open Studio</a>
+          <a class="btn" href="https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio">HF Space</a>
+          <a class="btn" href="https://github.com/Lumonopolis/lipsync-2d">GitHub</a>
+        </nav>
+      </header>
+      <div class="frame">
+        <video id="showcase-video" controls playsinline preload="metadata" poster="./poster.png" width="1280" height="720">
+          <source src="./showcase.mp4" type="video/mp4" />
+        </video>
+      </div>
+      <footer>
+        <span>28.6 s with audio — EN, JA, and ES speech on the night light table, live exposure-sheet edit, custom character rig, and After Effects export.</span>
+        <a href="./showcase.mp4" download="lipsync-2d-showcase.mp4">Download MP4</a>
+      </footer>
+    </main>
+  </body>
+</html>

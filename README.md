@@ -2,12 +2,14 @@
 
 Real-time 2D lip-sync across 7 languages in a 6.55 MB Apache-2.0 ONNX model — with an interactive in-browser cue editor, custom character PNG / 9-mouth sprite-sheet preview, adaptive noisy/BGM suppression, batch CLI, and 11 production DCC exporters.
 
-**Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [GitHub Pages](https://lumonopolis.github.io/lipsync-2d/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d) · [Showcase Video (EN/JA/ES with audio)](docs/assets/lipsync-2d-showcase.mp4)
+**Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (28.6 s, EN/JA/ES audio)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
 
 <p align="center">
-  <a href="docs/assets/lipsync-2d-showcase.mp4">
-    <img src="docs/assets/studio-preview.png" alt="lipsync-2d Browser Studio showing an animator’s light table, exposure sheet and delivery formats — click to watch synced EN/JA/ES showcase video" width="100%" />
+  <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">
+    <img src="docs/assets/lipsync-2d-showcase.webp" alt="lipsync-2d Browser Studio — animated preview of the night light table, exposure sheet editing, custom character rig, and After Effects export — click to watch full film with audio" width="100%" />
   </a>
+  <br />
+  <em>Silent preview — <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">click to watch the full 28.6 s film with EN/JA/ES audio</a> · <a href="https://lumonopolis.github.io/lipsync-2d/">Open Studio</a></em>
 </p>
 
 ## Why use it

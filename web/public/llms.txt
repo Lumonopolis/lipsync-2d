@@ -8,7 +8,7 @@
 - [Live Browser Studio (GitHub Pages)](https://lumonopolis.github.io/lipsync-2d/): Mirror of the client-side browser studio.
 - [Hugging Face Model Weights](https://huggingface.co/Lumonopolis/lipsync-2d): FP16, INT8, and FP32 offline + stateful streaming ONNX models.
 - [GitHub Repository](https://github.com/Lumonopolis/lipsync-2d): Source code, CLI, exporters, and evaluation suite.
-- [Showcase Video (EN/JA/ES)](https://raw.githubusercontent.com/Lumonopolis/lipsync-2d/main/docs/assets/lipsync-2d-showcase.mp4): 28.6 s Studio demo with real speech, exposure sheet edits, custom rig placement and an After Effects export.
+- [Showcase Video (EN/JA/ES)](https://lumonopolis.github.io/lipsync-2d/showcase/): 28.6 s Studio demo with real speech, exposure sheet edits, custom rig placement and an After Effects export.
 - [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lipsync-2d/main/README.md): Overview, Rhubarb comparison, and quickstart.
 - [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lipsync-2d/main/BENCHMARKS.md): 90-speaker TIMIT vs Rhubarb v1.14.0, 3,600-utt 7-language test results, disjoint noisy/BGM benchmarks, latency, parity, and DCC verification.
 - [PyPI (`lipsync-2d`)](https://pypi.org/project/lipsync-2d/): `pip install "lipsync-2d[onnx]"`
