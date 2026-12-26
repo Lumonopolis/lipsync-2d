@@ -1,427 +1,187 @@
-import { useEffect, useRef, useState } from "react";
-import type { LipSyncCue, RhubarbShape, TimelineFps } from "lipsync-2d-web";
-import { MergeIcon, RedoIcon, ResetIcon, SplitIcon, UndoIcon, VolumeIcon } from "./Icons.tsx";
+import { useMemo, useRef, type PointerEvent } from "react";
+import type { AnalysisResult, LipSyncCue, RhubarbShape, TimelineFps } from "lipsync-2d-web";
 
 interface TimelineProps {
-  peaks: Float32Array | null;
-  cues: readonly LipSyncCue<RhubarbShape>[];
-  duration: number;
-  currentTime: number;
-  theme: "light" | "dark";
+  audio: AudioBuffer | null;
+  analysis: AnalysisResult | null;
+  cues: LipSyncCue<RhubarbShape>[];
   fps: TimelineFps;
-  selectedCueIdx: number | null;
-  canUndo: boolean;
-  canRedo: boolean;
-  isEdited: boolean;
-  scrubAudio: boolean;
-  onChangeFps: (fps: TimelineFps) => void;
-  onSeek: (timeSec: number, scrub?: boolean) => void;
-  onSelectCue: (idx: number | null) => void;
-  onMoveBoundary: (rightCueIdx: number, targetSec: number, mode: "preview" | "commit" | "cancel") => void;
-  onSplitAtPlayhead: () => void;
-  onMergeSelected: () => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onResetCues: () => void;
-  onToggleScrubAudio: () => void;
+  page: number;
+  frame: number;
+  selected: number | null;
+  onSeek: (time: number, scrub: boolean) => void;
+  onSelect: (index: number, toggle?: boolean) => void;
+  onNudge: (delta: number) => void;
+  onMove: (right: number, time: number, mode: "preview" | "commit" | "cancel") => void;
 }
 
-const SHAPE_COLORS: Record<RhubarbShape, string> = {
-  X: "#5c5954",
-  A: "#b5383e",
-  B: "#2d6496",
-  C: "#2e7340",
-  D: "#a65912",
-  E: "#7c4296",
-  F: "#1b7082",
-  G: "#8a640b",
-  H: "#a63460",
-};
+type Drag = { id: number; first: number; cue: number; right?: number; start: number; moved: boolean; dial: boolean };
 
-const PAD_X = 8;
-const CUE_H = 26;
-const CUE_BOTTOM = 4;
-const BOUNDARY_HIT_PX = 7;
+function envelope(audio: AudioBuffer | null, fps: number) {
+  if (!audio) return [];
+  const data = audio.getChannelData(0);
+  const stride = audio.sampleRate / (fps * 4);
+  let max = 0;
+  const peaks = Array.from({ length: Math.ceil(data.length / stride) }, (_, i) => {
+    let peak = 0;
+    const end = Math.min(data.length, Math.floor((i+1) * stride));
+    for (let j = Math.floor(i * stride); j < end; j++) peak = Math.max(peak, Math.abs(data[j]!));
+    max = Math.max(max, peak);
+    return peak;
+  });
+  return peaks.map(v => max ? 21 * (v / max) ** .7 : 0);
+}
 
-type DragMode =
-  | { kind: "none" }
-  | { kind: "scrub" }
-  | { kind: "boundary"; rightIdx: number; moved: boolean };
+function dial(peaks: number[], first: number, rows: number, h: number) {
+  const values = peaks.slice(first * 4, (first + rows) * 4);
+  if (!values.length) return "";
+  const side = (sign: number) => values.map((v,i) =>
+    (51 + sign * v).toFixed(1) + " " + ((i + .5) * h / 4).toFixed(1));
+  return "M" + [...side(-1), ...side(1).reverse()].join("L") + "Z";
+}
 
-export function Timeline({
-  peaks,
-  cues,
-  duration,
-  currentTime,
-  theme,
-  fps,
-  selectedCueIdx,
-  canUndo,
-  canRedo,
-  isEdited,
-  scrubAudio,
-  onChangeFps,
-  onSeek,
-  onSelectCue,
-  onMoveBoundary,
-  onSplitAtPlayhead,
-  onMergeSelected,
-  onUndo,
-  onRedo,
-  onResetCues,
-  onToggleScrubAudio,
-}: TimelineProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const dragRef = useRef<DragMode>({ kind: "none" });
-  const [hoverBoundary, setHoverBoundary] = useState<number | null>(null);
-
-  const clientXToTime = (clientX: number): number => {
-    const canvas = canvasRef.current;
-    if (!canvas || duration <= 0) return 0;
-    const rect = canvas.getBoundingClientRect();
-    const plotW = Math.max(1, rect.width - PAD_X * 2);
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left - PAD_X) / plotW));
-    return ratio * duration;
-  };
-
-  const hitTestCueZone = (clientX: number, clientY: number): { inCueRow: boolean; boundaryRightIdx: number | null; cueIdx: number | null } => {
-    const canvas = canvasRef.current;
-    if (!canvas || duration <= 0 || cues.length === 0) {
-      return { inCueRow: false, boundaryRightIdx: null, cueIdx: null };
-    }
-    const rect = canvas.getBoundingClientRect();
-    const y = clientY - rect.top;
-    const x = clientX - rect.left;
-    const cueTop = rect.height - CUE_H - CUE_BOTTOM;
-    const inCueRow = y >= cueTop - 2 && y <= rect.height;
-    if (!inCueRow) return { inCueRow: false, boundaryRightIdx: null, cueIdx: null };
-
-    const plotW = Math.max(1, rect.width - PAD_X * 2);
-    // Check interior shared boundaries first for crisp drag-resize handles
-    let bestBoundary: number | null = null;
-    let bestDist = BOUNDARY_HIT_PX + 1;
-    for (let i = 1; i < cues.length; i++) {
-      const bx = PAD_X + (cues[i]!.start / duration) * plotW;
-      const dist = Math.abs(x - bx);
-      if (dist <= BOUNDARY_HIT_PX && dist < bestDist) {
-        bestDist = dist;
-        bestBoundary = i;
-      }
-    }
-    if (bestBoundary !== null) {
-      return { inCueRow: true, boundaryRightIdx: bestBoundary, cueIdx: null };
-    }
-
-    const t = clientXToTime(clientX);
-    let hitIdx: number | null = null;
+export function Timeline({ audio, analysis, cues, fps, frame, page, selected, onSeek, onSelect, onMove, onNudge }: TimelineProps) {
+  const rows = fps * 5 / 3;
+  const first = page * 5 * fps;
+  const h = 584 / rows;
+  const drag = useRef<Drag | null>(null);
+  const peaks = useMemo(() => envelope(audio, fps), [audio, fps]);
+  const paths = useMemo(() => [0,1,2].map(c => dial(peaks, first + c * rows, rows, h)), [peaks, first, rows, h]);
+  const total = Math.ceil((audio?.duration ?? 0) * fps);
+  const spans = useMemo(() => {
+    const spans = [];
+    const groups = new Map<number, number>();
     for (let i = 0; i < cues.length; i++) {
-      const c = cues[i]!;
-      if (t >= c.start && (i === cues.length - 1 ? t <= c.end : t < c.end)) {
-        hitIdx = i;
-        break;
-      }
+      const cue = cues[i]!;
+      const a = Math.min(total - 1, Math.round(cue.start * fps));
+      const b = i === cues.length - 1 ? total : Math.round(cue.end * fps);
+      if (a >= first + rows * 3) break;
+      if (b < first) continue;
+      const slot = groups.get(a) ?? 0;
+      groups.set(a, slot + 1);
+      spans.push({ i, a, b, slot, value: cue.value });
     }
-    return { inCueRow: true, boundaryRightIdx: null, cueIdx: hitIdx };
-  };
+    return spans.map(s => {
+      const count = groups.get(s.a)!;
+      const width = count === 1 ? 32 : 40 / count;
+      return { ...s, width, x: 96 + (s.slot - (count - 1) / 2) * width };
+    });
+  }, [cues, first, fps, rows, total]);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+  function locate(e: PointerEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width * 3;
+    const col = Math.min(2, Math.max(0, Math.floor(x)));
+    const row = Math.floor((e.clientY - rect.top) * rows / rect.height);
+    return { f: first + col * rows + Math.max(0, Math.min(rows - 1, row)), dial: x-col < 76/123 };
+  }
 
-    const dpr = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    if (width === 0 || height === 0) return;
+  function down(e: PointerEvent<HTMLDivElement>) {
+    if (e.button || drag.current) return;
+    const { f, dial } = locate(e);
+    if (f >= total) return;
+    const mark = (e.target as Element).closest<SVGElement>("[data-cue],[data-boundary]");
+    const cue = Number(mark?.dataset.cue ?? spans.find(c => f >= c.a && f < c.b)?.i ?? -1);
+    const right = Number(mark?.dataset.boundary ?? mark?.dataset.cue) || undefined;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: e.pointerId, first: f, cue, right, start: right ? cues[right]!.start : 0, moved: false, dial };
+  }
 
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const styles = getComputedStyle(document.documentElement);
-    const waveColor = styles.getPropertyValue("--accent").trim() || "#2e6fa7";
-    const gridColor = styles.getPropertyValue("--border-default").trim() || "#d6cfc3";
-    const playheadColor = styles.getPropertyValue("--error").trim() || "#c73737";
-
-    ctx.clearRect(0, 0, width, height);
-
-    const plotW = Math.max(1, width - PAD_X * 2);
-    const cueTop = height - CUE_H - CUE_BOTTOM;
-    const waveHeight = cueTop - 6;
-    const waveCenterY = 4 + waveHeight / 2;
-
-    // Subtle FPS frame ticks along top of cue lane
-    if (duration > 0) {
-      const totalFrames = Math.ceil(duration * fps);
-      const stepFrames = totalFrames > 160 ? Math.ceil(totalFrames / 80) : 1;
-      ctx.strokeStyle = gridColor;
-      ctx.globalAlpha = 0.45;
-      ctx.lineWidth = 1;
-      for (let f = 0; f <= totalFrames; f += stepFrames) {
-        const fx = PAD_X + ((f / fps) / duration) * plotW;
-        if (fx > PAD_X + plotW) break;
-        ctx.beginPath();
-        ctx.moveTo(fx, cueTop - 4);
-        ctx.lineTo(fx, cueTop);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
+  function move(e: PointerEvent<HTMLDivElement>, end = false) {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const { f } = locate(e);
+    d.moved ||= f !== d.first;
+    if (d.moved && d.right) {
+      onMove(d.right, d.start + (f - d.first) / fps, end ? "commit" : "preview");
+    } else if (d.moved && d.dial) {
+      onSeek(f / fps, true);
+    } else if (end && !d.moved) {
+      if (d.cue >= 0) onSelect(d.cue, true);
+      else onSeek(f / fps, true);
     }
+    if (end) drag.current = null;
+  }
 
-    ctx.strokeStyle = gridColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(PAD_X, waveCenterY);
-    ctx.lineTo(PAD_X + plotW, waveCenterY);
-    ctx.stroke();
-
-    if (peaks && peaks.length > 0) {
-      ctx.fillStyle = waveColor;
-      ctx.globalAlpha = 0.72;
-      const barCount = peaks.length;
-      const step = plotW / barCount;
-      for (let i = 0; i < barCount; i++) {
-        const amp = Math.max(0.03, peaks[i] ?? 0);
-        const h = amp * Math.max(8, waveHeight - 8);
-        const x = PAD_X + i * step;
-        ctx.fillRect(x, waveCenterY - h / 2, Math.max(1, step - 0.5), h);
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    if (duration > 0 && cues.length > 0) {
-      ctx.font = "bold 11.5px ui-monospace, monospace";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      for (let i = 0; i < cues.length; i++) {
-        const cue = cues[i]!;
-        const x0 = PAD_X + (cue.start / duration) * plotW;
-        const x1 = PAD_X + (cue.end / duration) * plotW;
-        const w = Math.max(1, x1 - x0);
-        const isSel = selectedCueIdx === i;
-
-        ctx.fillStyle = SHAPE_COLORS[cue.value] ?? "#73706a";
-        ctx.fillRect(x0, cueTop, Math.max(1, w - 1), CUE_H);
-
-        if (isSel) {
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(x0 + 1, cueTop + 1, Math.max(1, w - 3), CUE_H - 2);
-        }
-
-        if (w >= 14) {
-          ctx.fillStyle = "#ffffff";
-          ctx.fillText(cue.value, x0 + w / 2, cueTop + CUE_H / 2);
-        }
-      }
-
-      // Highlight active/hovered boundary grab handle
-      const activeB =
-        dragRef.current.kind === "boundary" ? dragRef.current.rightIdx : hoverBoundary;
-      if (activeB !== null && activeB > 0 && activeB < cues.length) {
-        const bx = PAD_X + (cues[activeB]!.start / duration) * plotW;
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(bx - 2, cueTop - 2, 4, CUE_H + 4);
-      }
-    }
-
-    if (duration > 0) {
-      const px = PAD_X + Math.min(plotW, Math.max(0, (currentTime / duration) * plotW));
-      ctx.strokeStyle = playheadColor;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px, 0);
-      ctx.lineTo(px, height);
-      ctx.stroke();
-
-      ctx.fillStyle = playheadColor;
-      ctx.beginPath();
-      ctx.moveTo(px - 5, 0);
-      ctx.lineTo(px + 5, 0);
-      ctx.lineTo(px, 7);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }, [peaks, cues, duration, currentTime, theme, fps, selectedCueIdx, hoverBoundary]);
-
-  const selCue =
-    selectedCueIdx !== null && selectedCueIdx >= 0 && selectedCueIdx < cues.length
-      ? cues[selectedCueIdx]!
-      : null;
+  function cancel() {
+    if (drag.current?.right) onMove(drag.current.right, 0, "cancel");
+    drag.current = null;
+  }
 
   return (
-    <div className="timeline-shell">
-      <div className="timeline-toolbar" role="toolbar" aria-label="Cue timeline editor">
-        <div className="tl-group">
-          <div className="segmented segmented-xs" role="group" aria-label="Snap FPS">
-            {([12, 24, 30] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                className={`segmented-btn ${fps === f ? "is-active" : ""}`}
-                aria-pressed={fps === f}
-                title={`Snap to ${f} fps`}
-                onClick={() => onChangeFps(f)}
-              >
-                {f}
-              </button>
-            ))}
+    <div id="xsheet" role="slider" tabIndex={0} aria-label="Exposure sheet, left or right to step, up or down to select cues, Shift to move start"
+      aria-valuemin={1} aria-valuemax={Math.max(total,1)} aria-valuenow={frame + 1}
+      aria-valuetext={"Frame " + (frame+1) + (selected === null ? "" : ", cue " + (selected+1) + " " + cues[selected]?.value)}
+      onPointerDown={down} onPointerMove={move} onPointerUp={e => move(e,true)}
+      onPointerCancel={cancel} onLostPointerCapture={cancel}
+      onKeyDown={e => {
+        if (e.key === "Escape") cancel();
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        e.preventDefault();
+        const delta = e.key === "ArrowUp" ? -1 : 1;
+        if (e.shiftKey) onNudge(delta);
+        else onSelect((selected ?? (delta > 0 ? -1 : cues.length)) + delta);
+      }}>
+      {paths.map((path, col) => {
+        const start = first + rows * col;
+        const play = frame - start;
+        return (
+          <div data-column={col} key={col}>
+            <div className="lg"><span>FR</span><span>Dial</span><span>Mouth</span></div>
+            <svg viewBox="0 0 123 584" preserveAspectRatio="none">
+              <g fill="var(--print)" stroke="var(--print)">
+                <path d="M0 0V584 M117 0V584" strokeWidth="1.3"/>
+                <path d="M26 0V584 M76 0V584" strokeWidth=".8"/>
+                {Array.from({length: rows+1}, (_,r) => {
+                  const f = start+r;
+                  return <g key={r} transform={"translate(0 " + (r*h) + ")"}>
+                    <path d="M0 0H117" strokeWidth={f%fps===0 ? 1.8 : f%8===0 ? 1.1 : .45}/>
+                    {r < rows && <g data-frame={f}>
+                      <rect width="117" height={h} fill="transparent" stroke="none"/>
+                      <text x="23" y={h*.5+3.1} stroke="none" textAnchor="end" fontSize={f>9998 ? 7 : f>=999 ? 8.5 : 10}
+                        fontWeight={(f+1)%fps ? 400 : 700}>{f+1}</text>
+                    </g>}
+                  </g>;
+                })}
+              </g>
+              <path d={path} fill="#3b3f4538" stroke="currentColor" strokeWidth=".9" strokeLinejoin="round"/>
+              {analysis && <g className="notation" style={{animationDelay: (col*200)+"ms"}}>
+                {spans.map(({i,a,b,value,x,width}) => {
+                  if (a >= start + rows || (a < start && b <= start)) return null;
+                  const y = (a-start)*h;
+                  const end = (b-start)*h;
+                  const length = Math.min(end-2.5,584) - Math.max(0,y+h);
+                  const tick = b > a && b <= start+rows && i+1 < cues.length;
+                  return <g key={i}>
+                    {a >= start && <g data-cue={i} transform={"translate(" + x + " " + (y+h/2) + ")"}>
+                      <rect x={-width/2} y={-h/2} width={width} height={h} fill="transparent"/>
+                      <text y="5.9" textAnchor="middle" fill="currentColor" fontFamily="KL" fontWeight="700" fontSize={Math.min(width, fps===30 ? 13 : 15)}>{value}</text>
+                      {selected === i && <rect x={-Math.min(width,22)/2} y={-h/2+.6} width={Math.min(width,22)} height={h-1} fill="none" stroke="var(--carmine)" strokeWidth="1.8" transform="rotate(-2)"/>}
+                    </g>}
+                    {length > 0 && <path d={"M96 " + Math.max(0,y+h) + "l.6 " + length} stroke="currentColor" strokeWidth="1.5"/>}
+                    {tick && <g data-boundary={i+1} transform={"translate(96 " + (end-2.5) + ")"}>
+                      {length > 0 && <path d="M-4 0H5" stroke="currentColor" strokeWidth="1.4"/>}
+                      <rect x="-15" y={length > 0 ? -7 : -.5} width="30" height={length > 0 ? 10 : 3} fill="transparent"/>
+                    </g>}
+                  </g>;
+                })}
+              </g>}
+              {play>=0 && play<rows && <g className="ruler" transform={"translate(0 " + (play+1)*h + ")"}>
+                <rect x="-9" width="130" height="18" fill="#bae0ec77" stroke="var(--print)"/>
+                {Array.from({length:17},(_,k) => <path key={k} d={"M"+(k*7.6-5)+" 0v"+(k%4?3:6)} stroke="var(--print)" strokeWidth=".8"/>)}
+                <path d={"M-12 "+(-h/2-5)+"l7 5-7 5Z"} fill="var(--carmine)"/>
+              </g>}
+            </svg>
+            {spans.map(({a,b,i}) => {
+              const from = Math.max(start, a+1);
+              const to = Math.min(start+rows, b-1);
+              if (to <= from) return null;
+              return <div key={i} className="pan" style={{top: (from-start)*100/rows+"%", height: (to-from)*100/rows+"%"}}/>;
+            })}
+            {total < start+rows && <div className="pan" style={{bottom: 0, width: "100%", height: Math.min(rows,start+rows-total)*100/rows+"%"}}/>}
           </div>
-
-          <button
-            type="button"
-            className="tl-btn"
-            disabled={cues.length === 0}
-            aria-label="Split cue at playhead"
-            title="Split cue (S)"
-            onClick={onSplitAtPlayhead}
-          >
-            <SplitIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="tl-btn"
-            disabled={selectedCueIdx === null || cues.length <= 1}
-            aria-label="Merge selected cue with neighbor"
-            title="Merge cue (M)"
-            onClick={onMergeSelected}
-          >
-            <MergeIcon size={13} />
-          </button>
-
-          <button
-            type="button"
-            className="tl-btn"
-            disabled={!canUndo}
-            aria-label="Undo cue edit"
-            title="Undo (Cmd/Ctrl+Z)"
-            onClick={onUndo}
-          >
-            <UndoIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="tl-btn"
-            disabled={!canRedo}
-            aria-label="Redo cue edit"
-            title="Redo (Cmd/Ctrl+Shift+Z)"
-            onClick={onRedo}
-          >
-            <RedoIcon size={13} />
-          </button>
-
-          {isEdited && (
-            <button
-              type="button"
-              className="tl-btn"
-              aria-label="Reset cues to AI output"
-              title="Reset to AI cues"
-              onClick={onResetCues}
-            >
-              <ResetIcon size={13} />
-            </button>
-          )}
-        </div>
-
-        <div className="tl-group">
-          {selCue && (
-            <span className="cue-pill" aria-live="polite">
-              #{selectedCueIdx! + 1} · <b>{selCue.value}</b> · {selCue.start.toFixed(2)}–{selCue.end.toFixed(2)}s
-            </span>
-          )}
-          <button
-            type="button"
-            className={`tl-btn ${scrubAudio ? "is-active" : ""}`}
-            aria-label={scrubAudio ? "Mute audio scrub" : "Enable audio scrub"}
-            aria-pressed={scrubAudio}
-            title={scrubAudio ? "Audio scrub on" : "Audio scrub off"}
-            onClick={onToggleScrubAudio}
-          >
-            <VolumeIcon size={13} muted={!scrubAudio} />
-          </button>
-        </div>
-      </div>
-
-      <div
-        className={`timeline-canvas-wrap ${hoverBoundary !== null ? "is-resizing" : ""}`}
-        role="slider"
-        aria-label="Interactive audio and cue timeline"
-        aria-valuemin={0}
-        aria-valuemax={Math.round(duration * 100) / 100}
-        aria-valuenow={Math.round(currentTime * 100) / 100}
-        tabIndex={0}
-        onPointerDown={(e) => {
-          const hit = hitTestCueZone(e.clientX, e.clientY);
-          e.currentTarget.setPointerCapture(e.pointerId);
-          if (hit.boundaryRightIdx !== null) {
-            dragRef.current = { kind: "boundary", rightIdx: hit.boundaryRightIdx, moved: false };
-            onSelectCue(hit.boundaryRightIdx);
-            return;
-          }
-          if (hit.inCueRow && hit.cueIdx !== null) {
-            onSelectCue(hit.cueIdx);
-            const c = cues[hit.cueIdx]!;
-            onSeek(Math.min(c.end - 0.005, Math.max(c.start + 0.005, clientXToTime(e.clientX))), true);
-            dragRef.current = { kind: "none" };
-            return;
-          }
-          dragRef.current = { kind: "scrub" };
-          onSeek(clientXToTime(e.clientX), true);
-        }}
-        onPointerMove={(e) => {
-          if (dragRef.current.kind === "boundary") {
-            dragRef.current.moved = true;
-            const idx = dragRef.current.rightIdx;
-            const rawT = clientXToTime(e.clientX);
-            const left = cues[idx - 1];
-            const right = cues[idx];
-            const step = 1 / Math.max(1, fps);
-            const snappedT = Math.round(rawT * fps) / fps;
-            const clampedT =
-              left && right
-                ? Math.min(right.end - step, Math.max(left.start + step, snappedT))
-                : rawT;
-            onMoveBoundary(idx, clampedT, "preview");
-            onSeek(clampedT, true);
-            return;
-          }
-          if (dragRef.current.kind === "scrub") {
-            onSeek(clientXToTime(e.clientX), true);
-            return;
-          }
-          const hit = hitTestCueZone(e.clientX, e.clientY);
-          if (hit.boundaryRightIdx !== hoverBoundary) {
-            setHoverBoundary(hit.boundaryRightIdx);
-          }
-        }}
-        onPointerUp={(e) => {
-          if (dragRef.current.kind === "boundary") {
-            if (dragRef.current.moved) {
-              onMoveBoundary(dragRef.current.rightIdx, clientXToTime(e.clientX), "commit");
-            } else {
-              onMoveBoundary(dragRef.current.rightIdx, 0, "cancel");
-            }
-          }
-          dragRef.current = { kind: "none" };
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-        }}
-        onPointerLeave={() => {
-          if (dragRef.current.kind === "none") setHoverBoundary(null);
-        }}
-        onPointerCancel={() => {
-          if (dragRef.current.kind === "boundary") {
-            onMoveBoundary(dragRef.current.rightIdx, 0, "cancel");
-          }
-          dragRef.current = { kind: "none" };
-          setHoverBoundary(null);
-        }}
-      >
-        <canvas ref={canvasRef} className="timeline-canvas" />
-      </div>
+        );
+      })}
     </div>
   );
 }

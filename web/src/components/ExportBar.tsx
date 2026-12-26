@@ -15,7 +15,6 @@ import {
   type RhubarbShape,
   type TimelineFps,
 } from "lipsync-2d-web";
-import { ArchiveIcon, DownloadIcon } from "./Icons.tsx";
 
 interface ExportBarProps {
   cues: readonly LipSyncCue<RhubarbShape>[];
@@ -23,8 +22,7 @@ interface ExportBarProps {
   duration: number;
   fps: TimelineFps;
   soundFile: string;
-  onExportPngZip: () => Promise<void>;
-  highlightExport?: string | null;
+  onExportPngZip: () => Promise<string | undefined>;
 }
 
 function downloadText(filename: string, content: string, mimeType = "text/plain;charset=utf-8") {
@@ -46,157 +44,56 @@ export function ExportBar({
   fps,
   soundFile,
   onExportPngZip,
-  highlightExport = null,
 }: ExportBarProps) {
   const [exportingZip, setExportingZip] = useState(false);
   const hasCues = cues.length > 0;
   const baseName = soundFile.replace(/\.[^/.]+$/, "") || "lipsync";
 
-  const handleZip = async () => {
-    if (!hasCues || exportingZip) return;
+  const [sent, setSent] = useState({ key: "", file: "" });
+  const formats = [
+    { key: "ae", label: "AE .jsx", title: "After Effects ExtendScript (.jsx)", file: `${baseName}_ae.jsx`, save: (file: string) => downloadText(file, toAfterEffectsJsx(cues, fps), "application/javascript") },
+    { key: "moho", label: "Moho .dat", title: "Moho / OpenToonz (.dat)", file: `${baseName}.dat`, save: (file: string) => downloadText(file, toMohoDat(cues, fps), "text/plain") },
+    { key: "spine", label: "Spine", title: "Spine 2D 4.x JSON", file: `${baseName}_spine.json`, save: (file: string) => downloadText(file, toSpineJson(cues, baseName), "application/json") },
+    { key: "unity", label: "Unity", title: "Unity AnimationClip (.anim)", file: `${baseName}.anim`, save: (file: string) => downloadText(file, toUnityAnim(cues, frames, fps, baseName), "text/yaml") },
+    { key: "godot", label: "Godot", title: "Godot 4 .tres", file: `${baseName}.tres`, save: (file: string) => downloadText(file, toGodotTres(cues, duration), "text/plain") },
+    { key: "blender", label: "Blender", title: "Blender 5 .py", file: `${baseName}_blender.py`, save: (file: string) => downloadText(file, toBlenderPython(cues, fps), "text/x-python;charset=utf-8") },
+    { key: "live2d", label: "Live2D", title: "Live2D JSON", file: `${baseName}_live2d.json`, save: (file: string) => downloadText(file, toLive2DJson(frames, 50), "application/json") },
+    { key: "json", label: "JSON", title: "Rhubarb JSON", file: `${baseName}.json`, save: (file: string) => downloadText(file, toRhubarbJson(cues, duration, soundFile), "application/json") },
+    { key: "tsv", label: "TSV", title: "Rhubarb TSV", file: `${baseName}.tsv`, save: (file: string) => downloadText(file, toRhubarbTsv(cues), "text/tab-separated-values") },
+    { key: "xml", label: "XML", title: "Rhubarb XML", file: `${baseName}.xml`, save: (file: string) => downloadText(file, toRhubarbXml(cues, duration, soundFile), "application/xml") },
+  ];
+
+  async function zip() {
     setExportingZip(true);
     try {
-      await onExportPngZip();
+      const file = await onExportPngZip();
+      if (file) setSent({ key: "png-zip", file });
     } finally {
       setExportingZip(false);
     }
-  };
+  }
 
   return (
-    <div className="rail-group" aria-label="Export lip-sync">
-      <div className="section-head">
-        <span className="details-title">
-          <DownloadIcon size={14} />
-          Export
-        </span>
-        <span className="export-fps-tag">{fps} fps</span>
+    <section id="deliver" className="xs" aria-label="Deliver">
+      <div>
+        <span className="lg">Deliver</span>
+        <span className="lg">Sent</span>
+        <output className="kl" id="sent" title={sent.file}>{sent.file}</output>
       </div>
-
-      <button
-        type="button"
-        data-export="png-zip"
-        className={`btn btn-primary btn-full zip-btn ${highlightExport === "png-zip" ? "is-highlight" : ""}`}
-        disabled={!hasCues || exportingZip}
-        aria-label="Download transparent PNG frame sequence zip"
-        title="Transparent PNG sequence + cues.json (.zip)"
-        onClick={() => void handleZip()}
-      >
-        <ArchiveIcon size={14} />
-        {exportingZip ? "Rendering…" : "PNG Sequence .zip"}
-      </button>
-
-      <div className="export-grid">
-        <button
-          type="button"
-          data-export="ae"
-          className={`chip-btn ${highlightExport === "ae" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download After Effects ExtendScript .jsx"
-          title="After Effects ExtendScript (.jsx)"
-          onClick={() => downloadText(`${baseName}_ae.jsx`, toAfterEffectsJsx(cues, fps), "application/javascript")}
-        >
-          AE .jsx
+      <div className="formats">
+        <button data-export="png-zip" className={sent.key === "png-zip" ? "box on" : "box"}
+          title="Transparent PNG sequence and cues.json · original vector or custom rig"
+          disabled={!hasCues || exportingZip} onClick={zip}>
+          <i/>{exportingZip ? "Rendering…" : "PNG seq · zip"}
         </button>
-        <button
-          type="button"
-          data-export="moho"
-          className={`chip-btn ${highlightExport === "moho" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Moho and OpenToonz .dat"
-          title="Moho / OpenToonz (.dat)"
-          onClick={() => downloadText(`${baseName}.dat`, toMohoDat(cues, fps), "text/plain")}
-        >
-          Moho .dat
-        </button>
-        <button
-          type="button"
-          data-export="spine"
-          className={`chip-btn ${highlightExport === "spine" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Spine 2D JSON"
-          title="Spine 2D 4.x JSON"
-          onClick={() => downloadText(`${baseName}_spine.json`, toSpineJson(cues, baseName), "application/json")}
-        >
-          Spine
-        </button>
-        <button
-          type="button"
-          data-export="unity"
-          className={`chip-btn ${highlightExport === "unity" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Unity AnimationClip .anim"
-          title="Unity AnimationClip (.anim)"
-          onClick={() => downloadText(`${baseName}.anim`, toUnityAnim(cues, frames, fps, baseName), "text/yaml")}
-        >
-          Unity
-        </button>
-        <button
-          type="button"
-          data-export="godot"
-          className={`chip-btn ${highlightExport === "godot" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Godot Animation .tres"
-          title="Godot 4 .tres"
-          onClick={() => downloadText(`${baseName}.tres`, toGodotTres(cues, duration), "text/plain")}
-        >
-          Godot
-        </button>
-        <button
-          type="button"
-          data-export="blender"
-          className={`chip-btn ${highlightExport === "blender" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Blender Python script"
-          title="Blender 5 .py"
-          onClick={() => downloadText(`${baseName}_blender.py`, toBlenderPython(cues, fps), "text/x-python;charset=utf-8")}
-        >
-          Blender
-        </button>
-        <button
-          type="button"
-          data-export="live2d"
-          className={`chip-btn ${highlightExport === "live2d" ? "is-highlight" : ""}`}
-          disabled={frames.length === 0}
-          aria-label="Download Live2D JSON"
-          title="Live2D JSON"
-          onClick={() => downloadText(`${baseName}_live2d.json`, toLive2DJson(frames, 50), "application/json")}
-        >
-          Live2D
-        </button>
-        <button
-          type="button"
-          data-export="json"
-          className={`chip-btn ${highlightExport === "json" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Rhubarb JSON"
-          title="Rhubarb JSON"
-          onClick={() => downloadText(`${baseName}.json`, toRhubarbJson(cues, duration, soundFile), "application/json")}
-        >
-          JSON
-        </button>
-        <button
-          type="button"
-          data-export="tsv"
-          className={`chip-btn ${highlightExport === "tsv" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Rhubarb TSV"
-          title="Rhubarb TSV"
-          onClick={() => downloadText(`${baseName}.tsv`, toRhubarbTsv(cues), "text/tab-separated-values")}
-        >
-          TSV
-        </button>
-        <button
-          type="button"
-          data-export="xml"
-          className={`chip-btn ${highlightExport === "xml" ? "is-highlight" : ""}`}
-          disabled={!hasCues}
-          aria-label="Download Rhubarb XML"
-          title="Rhubarb XML"
-          onClick={() => downloadText(`${baseName}.xml`, toRhubarbXml(cues, duration, soundFile), "application/xml")}
-        >
-          XML
-        </button>
+        {formats.map(({ key, label, title, file, save }) => (
+          <button key={key} data-export={key} className={sent.key === key ? "box on" : "box"}
+            title={title} disabled={key === "live2d" ? !frames.length : !hasCues}
+            onClick={() => { save(file); setSent({ key, file }); }}>
+            <i/>{label}
+          </button>
+        ))}
       </div>
-    </div>
+    </section>
   );
 }
