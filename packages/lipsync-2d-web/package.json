@@ -1,6 +1,6 @@
 {
   "name": "lipsync-2d-web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Real-time 2D lip-sync inference (ONNX Runtime Web), adaptive BGM/noise Log-Mel frontend, interactive cue editor, and 10+ DCC exporters (Rhubarb, AE, Moho, Spine, Unity, Godot, Blender, Live2D).",
   "license": "Apache-2.0",
   "repository": {
