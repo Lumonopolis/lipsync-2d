@@ -152,9 +152,9 @@ function Character({ shape, previous, style, curves }: Pick<TableProps, "shape" 
 type RigProps = Pick<TableProps, "shape" | "customRig" | "onUpdateCustomRig" | "onStageError">;
 type Source = "base" | "sheet" | "sprites";
 const uploads: [Source, string, string][] = [
-  ["base", "Base", "Upload character base image"],
-  ["sprites", "Sprites", "Upload mouth sprites, X and A–H"],
-  ["sheet", "Sheet", "Upload a 3×3, 9×1 or 1×9 mouth sprite sheet, X then A–H"],
+  ["base", "Base PNG", "Upload character base image"],
+  ["sprites", "Mouth files", "Upload mouth sprites, X and A–H"],
+  ["sheet", "Mouth sheet", "Upload a 3×3, 9×1 or 1×9 mouth sprite sheet, X then A–H"],
 ];
 const bound = (value: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(value*10)/10));
 
@@ -272,7 +272,7 @@ function CustomArt({ customRig: rig, shape, onUpdateCustomRig: update, onStageEr
         <button id={"load-"+source} className="tab" type="button" aria-label={title} title={title}
           onClick={() => document.getElementById(source+"-file")!.click()}>{name}</button>
       </div>)}
-      <button type="button" className="tab" id="guide" aria-pressed={guide} onClick={() => showGuide(!guide)}>Guide</button>
+      <button type="button" className="tab" id="guide" aria-pressed={guide} onClick={() => showGuide(!guide)}><span className={guide ? "box on" : "box"}><i/>Guide</span></button>
       <button type="button" className="tab" id="restore-rig" title="Restore Kitsune and reset placement"
         onClick={() => { update(createDemoSpriteRig()); showGuide(true); }}>Restore</button>
       <button type="button" className="tab" id="size-minus" onClick={() => scale(size-1)}>Size −</button>

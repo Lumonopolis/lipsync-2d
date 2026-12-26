@@ -81,7 +81,7 @@ button:focus-visible, #xsheet:focus-visible { outline: 2px dashed var(--blue); o
 #deliver > div:first-child { display: flex; gap: 12px; align-items: baseline; font-size: 20px; }
 #deliver .lg:nth-child(2) { font-size: 14px; }
 #sent { font-size: 17px; line-height: 1; }
-.formats { display: grid; grid-template-columns: 1.55fr repeat(5,1fr); gap: 0 10px; margin-top: 3px; font-weight: 700; }
+.formats { display: grid; grid-template-columns: 188px 152px 118px repeat(3,1fr); gap: 0 10px; margin-top: 3px; font-weight: 700; }
 .formats .box { min-height: 25px; }
 @media (min-width:981px) {
   #desk > *, #desk #chart, #desk #table, #desk #curves, #actions { position: absolute; }
@@ -90,7 +90,7 @@ button:focus-visible, #xsheet:focus-visible { outline: 2px dashed var(--blue); o
   #desk #chart { left: 24px; top: 592px; width: 806px; }
   #desk #curves { left: 700px; top: 150px; }
   #transport { left: 24px; top: 722px; }
-  #actions { right: 422px; top: 712px; }
+  #actions { right: 422px; top: 712px; width: 438px; justify-content: space-between; }
   #actions .tab:nth-child(n+7) { display: none; }
   #sheet { top: 18px; left: 860px; width: 398px; height: 864px; }
   #sheet:has(.pages) #xsheet { height: 560px; }

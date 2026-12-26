@@ -1,4 +1,4 @@
-import { useMemo, useRef, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import type { AnalysisResult, LipSyncCue, RhubarbShape, TimelineFps } from "lipsync-2d-web";
 
 interface TimelineProps {
@@ -44,6 +44,7 @@ export function Timeline({ audio, analysis, cues, fps, frame, page, selected, on
   const rows = fps * 5 / 3;
   const first = page * 5 * fps;
   const h = 584 / rows;
+  const [moving, setMoving] = useState<number>();
   const drag = useRef<Drag | null>(null);
   const peaks = useMemo(() => envelope(audio, fps), [audio, fps]);
   const paths = useMemo(() => [0,1,2].map(c => dial(peaks, first + c * rows, rows, h)), [peaks, first, rows, h]);
@@ -83,6 +84,7 @@ export function Timeline({ audio, analysis, cues, fps, frame, page, selected, on
     const mark = (e.target as Element).closest<SVGElement>("[data-cue],[data-boundary]");
     const cue = Number(mark?.dataset.cue ?? spans.find(c => f >= c.a && f < c.b)?.i ?? -1);
     const right = Number(mark?.dataset.boundary ?? mark?.dataset.cue) || undefined;
+    setMoving(right);
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: e.pointerId, first: f, cue, right, start: right ? cues[right]!.start : 0, moved: false, dial };
   }
@@ -100,12 +102,16 @@ export function Timeline({ audio, analysis, cues, fps, frame, page, selected, on
       if (d.cue >= 0) onSelect(d.cue, true);
       else onSeek(f / fps, true);
     }
-    if (end) drag.current = null;
+    if (end) {
+      drag.current = null;
+      setMoving(undefined);
+    }
   }
 
   function cancel() {
     if (drag.current?.right) onMove(drag.current.right, 0, "cancel");
     drag.current = null;
+    setMoving(undefined);
   }
 
   return (
@@ -153,14 +159,14 @@ export function Timeline({ audio, analysis, cues, fps, frame, page, selected, on
                   const length = Math.min(end-2.5,584) - Math.max(0,y+h);
                   const tick = b > a && b <= start+rows && i+1 < cues.length;
                   return <g key={i}>
-                    {a >= start && <g data-cue={i} transform={"translate(" + x + " " + (y+h/2) + ")"}>
+                    {a >= start && <g data-cue={i} color={moving === i ? "var(--carmine)" : undefined} transform={"translate(" + x + " " + (y+h/2) + ")"}>
                       <rect x={-width/2} y={-h/2} width={width} height={h} fill="transparent"/>
                       <text y="5.9" textAnchor="middle" fill="currentColor" fontFamily="KL" fontWeight="700" fontSize={Math.min(width, fps===30 ? 13 : 15)}>{value}</text>
                       {selected === i && <rect x={-Math.min(width,22)/2} y={-h/2+.6} width={Math.min(width,22)} height={h-1} fill="none" stroke="var(--carmine)" strokeWidth="1.8" transform="rotate(-2)"/>}
                     </g>}
                     {length > 0 && <path d={"M96 " + Math.max(0,y+h) + "l.6 " + length} stroke="currentColor" strokeWidth="1.5"/>}
-                    {tick && <g data-boundary={i+1} transform={"translate(96 " + (end-2.5) + ")"}>
-                      {length > 0 && <path d="M-4 0H5" stroke="currentColor" strokeWidth="1.4"/>}
+                    {tick && <g data-boundary={i+1} color={moving === i+1 ? "var(--carmine)" : undefined} transform={"translate(96 " + (end-2.5) + ")"}>
+                      {(length > 0 || moving === i+1) && <path d="M-4 0H5" stroke="currentColor" strokeWidth={moving === i+1 ? 2.2 : 1.4}/>}
                       <rect x="-15" y={length > 0 ? -7 : -.5} width="30" height={length > 0 ? 10 : 3} fill="transparent"/>
                     </g>}
                   </g>;
