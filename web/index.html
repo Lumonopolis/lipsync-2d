@@ -6,17 +6,17 @@
     <title>lipsync-2d — Real-Time Multilingual 2D Lip-Sync &amp; Visemes (ONNX / WASM)</title>
     <meta
       name="description"
-      content="6.5 MB Apache-2.0 multilingual ONNX model and interactive 2D lip-sync studio across 7 languages (EN, ES, FR, DE, ZH, KO, JA). Live cue editor, custom PNG sprite rig, adaptive denoise, and 11 exports (PNG .zip, AE, Moho, Spine, Unity, Godot 4, Blender 5, Live2D, Rhubarb)."
+      content="6.55 MiB Apache-2.0 multilingual ONNX model and interactive 2D lip-sync studio across 7 languages (EN, ES, FR, DE, ZH, KO, JA). Live cue editor, custom PNG sprite rig, adaptive denoise, and 11 Studio exports (PNG .zip, AE, Moho, Spine, Unity, Godot 4, Blender 5, Live2D, Rhubarb)."
     />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://lumonopolis.github.io/lipsync-2d/" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="lipsync-2d" />
-    <meta property="og:title" content="lipsync-2d — Real-Time Multilingual 2D Lip-Sync &amp; Visemes (6.5 MB ONNX)" />
+    <meta property="og:title" content="lipsync-2d — Real-Time Multilingual 2D Lip-Sync &amp; Visemes (6.55 MiB ONNX)" />
     <meta
       property="og:description"
-      content="Open-source Apache-2.0 multilingual 2D lip-sync studio: 7 languages, interactive cue editor, custom PNG sprite rig, adaptive denoise, ~1.5 ms/frame WASM, and 11 DCC exports (PNG .zip, AE, Moho, Spine, Unity, Godot, Blender, Live2D, Rhubarb)."
+      content="Open-source Apache-2.0 multilingual 2D lip-sync studio: 7 languages, interactive exposure sheet, custom PNG sprite rig, adaptive denoise, ~1.5 ms per 20 ms frame streaming WASM, and 11 Studio exports."
     />
     <meta property="og:url" content="https://lumonopolis.github.io/lipsync-2d/" />
     <meta property="og:image" content="https://lumonopolis.github.io/lipsync-2d/og-image.png" />
@@ -25,10 +25,10 @@
     <meta property="og:image:alt" content="lipsync-2d Browser Studio showing Otto on the light table beside a 24 fps exposure sheet for English speech" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="lipsync-2d — 6.5 MB Multilingual 2D Lip-Sync (Browser, Godot, Blender, Live2D)" />
+    <meta name="twitter:title" content="lipsync-2d — 6.55 MiB Multilingual 2D Lip-Sync (Browser, Godot, Blender, Live2D)" />
     <meta
       name="twitter:description"
-      content="Apache-2.0 causal ONNX model across 7 languages (EN/ES/FR/DE/ZH/KO/JA), ~1.5 ms/frame in WASM, drop-in Rhubarb/Godot 4/Blender 5/Live2D exports."
+      content="Apache-2.0 ONNX model across 7 languages (EN/ES/FR/DE/ZH/KO/JA), ~1.5 ms per 20 ms frame streaming in WASM, drop-in Rhubarb/Godot 4/Blender 5/Live2D exports."
     />
     <meta name="twitter:image" content="https://lumonopolis.github.io/lipsync-2d/og-image.png" />
 
@@ -45,7 +45,7 @@
         "url": "https://lumonopolis.github.io/lipsync-2d/",
         "codeRepository": "https://github.com/Lumonopolis/lipsync-2d",
         "image": "https://lumonopolis.github.io/lipsync-2d/og-image.png",
-        "description": "Real-time 6.5 MB Apache-2.0 multilingual ONNX model and interactive browser studio for 2D lip-sync across 7 languages (en, es, fr, de, zh, ko, ja), with editable exposure sheet, custom PNG sprite rig, adaptive noisy/BGM suppression, and 11 exports (PNG sequence .zip, After Effects .jsx, Moho .dat, Spine 4.2, Unity .anim, Godot 4 .tres, Blender 5 .py, Live2D, Rhubarb JSON/TSV/XML).",
+        "description": "Real-time 6.55 MiB Apache-2.0 multilingual ONNX model and interactive browser studio for 2D lip-sync across 7 languages (en, es, fr, de, zh, ko, ja), with editable exposure sheet, custom PNG sprite rig, adaptive noisy/BGM suppression, and 11 Studio exports (PNG sequence .zip, After Effects .jsx, Moho .dat, Spine 4.2, Unity .anim, Godot 4 .tres, Blender 5 .py, Live2D, Rhubarb JSON/TSV/XML).",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -67,14 +67,14 @@
       <main style="max-width: 760px; margin: 2rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; line-height: 1.5;">
         <h1>lipsync-2d — Real-Time Multilingual 2D Lip-Sync &amp; Visemes</h1>
         <p>
-          <strong>lipsync-2d</strong> (Apache-2.0) is a 6.55 MB FP16 (3.57 MB INT8) causal ONNX model trained exclusively
+          <strong>lipsync-2d</strong> (Apache-2.0) is a 6.55 MiB FP16 (3.57 MiB INT8) ONNX model trained exclusively
           on CC0-1.0 and CC-BY-4.0 speech corpora across 7 languages (English, Spanish, French, German, Mandarin, Korean,
-          Japanese). It predicts 50 Hz 9-shape Rhubarb cues, 15 Oculus visemes, and continuous mouth curves at ~1.5 ms/frame
-          in browser WASM.
+          Japanese). It predicts 50 Hz 9-shape Rhubarb cues, 15 Oculus visemes, and continuous mouth curves, streaming at
+          ~1.5 ms per 20 ms frame in browser WASM.
         </p>
         <ul>
           <li><strong>Install Python CLI:</strong> <code>pip install "lipsync-2d[onnx]"</code></li>
-          <li><strong>Install TypeScript runtime:</strong> <code>npm install lipsync-2d-web</code></li>
+          <li><strong>Install TypeScript runtime (v0.3.0):</strong> download <code>lipsync-2d-web-0.3.0.tgz</code> from GitHub Releases</li>
           <li><strong>Export formats (11):</strong> Transparent PNG sequence <code>.zip</code>, After Effects <code>.jsx</code>, Moho <code>.dat</code>, Spine 4.2 JSON, Unity <code>.anim</code>, Godot 4 <code>.tres</code>, Blender 5 <code>.py</code>, Live2D JSON, Rhubarb JSON / TSV / XML</li>
           <li><strong>Human-labeled TIMIT (90 distinct speakers):</strong> 0.616 Macro-F1 vs Rhubarb v1.14.0 0.432 (+18.4 pts), 25.2 ms vs 44.6 ms onset MAE, 5.7% vs 32.5% silence jaw-flap</li>
           <li><strong>Links:</strong> <a href="https://github.com/Lumonopolis/lipsync-2d">GitHub</a> &middot; <a href="https://huggingface.co/Lumonopolis/lipsync-2d">Hugging Face Weights</a> &middot; <a href="https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio">HF Space</a> &middot; <a href="https://pypi.org/project/lipsync-2d/">PyPI</a> &middot; <a href="https://www.npmjs.com/package/lipsync-2d-web">npm</a> &middot; <a href="https://lumonopolis.github.io/lipsync-2d/llms.txt">llms.txt</a></li>
