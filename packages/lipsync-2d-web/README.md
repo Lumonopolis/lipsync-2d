@@ -8,10 +8,8 @@ Real-time 2D lip-sync inference (`onnxruntime-web` WASM/WebGPU), adaptive BGM/no
 
 ## Install
 
-Download `lipsync-2d-web-0.3.0.tgz` from [GitHub Releases](https://github.com/Lumonopolis/lipsync-2d/releases) (`npm` currently hosts `0.1.0`):
-
 ```bash
-npm install ./lipsync-2d-web-0.3.0.tgz
+npm install lipsync-2d-web
 ```
 
 Serve the matching `onnxruntime-web` `.mjs` and `.wasm` runtime files at `wasmPaths` (for example `/ort/`; see [`web/scripts/copy-ort-wasm.mjs`](../../web/scripts/copy-ort-wasm.mjs) for the Studio copy step). The offline and streaming FP16 ONNX models are separate downloads.

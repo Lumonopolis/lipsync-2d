@@ -12,7 +12,7 @@
 - [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lipsync-2d/main/README.md): Overview, Rhubarb comparison, and quickstart.
 - [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lipsync-2d/main/BENCHMARKS.md): 90-speaker TIMIT vs Rhubarb v1.14.0, 7-language test results (3,600 utterances), noisy/BGM benchmarks, latency, parity, and DCC verification.
 - [PyPI (`lipsync-2d` v0.3.0)](https://pypi.org/project/lipsync-2d/): `pip install "lipsync-2d[onnx]"`
-- [TypeScript runtime (`lipsync-2d-web` v0.3.0)](https://github.com/Lumonopolis/lipsync-2d/releases): Download `lipsync-2d-web-0.3.0.tgz` from GitHub Releases (`npm` currently hosts `0.1.0`).
+- [npm (`lipsync-2d-web` v0.3.0)](https://www.npmjs.com/package/lipsync-2d-web): `npm install lipsync-2d-web`
 
 ## Key Capabilities & Constraints
 
