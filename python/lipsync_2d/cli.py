@@ -10,10 +10,9 @@ import time
 from pathlib import Path
 
 import numpy as np
-from scipy.io import wavfile
-from scipy.signal import resample_poly
 
 from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_cues
+from lipsync_2d.numpy_infer import NumpyLipSyncModel, load_wav_mono_16k_np
 from lipsync_2d.exporters import (
     export_after_effects_jsx,
     export_blender_py,
@@ -69,32 +68,41 @@ def _softmax(logits: np.ndarray, axis: int = -1) -> np.ndarray:
 
 def load_wav_mono_16k(path: str | Path) -> tuple[np.ndarray, float]:
     """Load a WAV file as float32 mono 16 kHz waveform and return (audio, duration_s)."""
-    sr, data = wavfile.read(str(path))
-    arr = np.asarray(data)
-    if arr.dtype == np.uint8:
-        wav = (arr.astype(np.float32) - 128.0) / 128.0
-    elif np.issubdtype(arr.dtype, np.integer):
-        info = np.iinfo(arr.dtype)
-        scale = float(max(abs(info.min), info.max))
-        wav = arr.astype(np.float32) / scale
-    else:
-        wav = arr.astype(np.float32)
+    try:
+        from scipy.io import wavfile
+        from scipy.signal import resample_poly
 
-    if wav.ndim == 2:
-        wav = wav.mean(axis=1, dtype=np.float32)
+        sr, data = wavfile.read(str(path))
+        arr = np.asarray(data)
+        if arr.dtype == np.uint8:
+            wav = (arr.astype(np.float32) - 128.0) / 128.0
+        elif np.issubdtype(arr.dtype, np.integer):
+            info = np.iinfo(arr.dtype)
+            scale = float(max(abs(info.min), info.max))
+            wav = arr.astype(np.float32) / scale
+        else:
+            wav = arr.astype(np.float32)
 
-    duration = float(wav.shape[0]) / float(sr)
-    if sr != SAMPLE_RATE:
-        g = int(np.gcd(sr, SAMPLE_RATE))
-        wav = resample_poly(wav, SAMPLE_RATE // g, sr // g).astype(np.float32)
-    return wav, duration
+        if wav.ndim == 2:
+            wav = wav.mean(axis=1, dtype=np.float32)
+
+        duration = float(wav.shape[0]) / float(sr)
+        if sr != SAMPLE_RATE:
+            g = int(np.gcd(sr, SAMPLE_RATE))
+            wav = resample_poly(wav, SAMPLE_RATE // g, sr // g).astype(np.float32)
+        return wav, duration
+    except (ImportError, ValueError):
+        return load_wav_mono_16k_np(path)
 
 
 def _load_model_runner(model_path: str | Path):
-    """Load an ONNX or PyTorch model once and return a callable (mel -> (v15_logits, r9_logits, curves))."""
+    """Load a pure-NumPy .npz, ONNX, or PyTorch model once and return (mel -> (v15, r9, curves))."""
     path = Path(model_path)
     if not path.exists():
         raise FileNotFoundError(f"Model file not found: {path}")
+
+    if path.suffix.lower() == ".npz":
+        return NumpyLipSyncModel.from_npz(path)
 
     if path.suffix.lower() == ".onnx":
         import onnxruntime as ort
@@ -124,7 +132,7 @@ def _load_model_runner(model_path: str | Path):
 
         return _run_torch
 
-    raise ValueError(f"Unsupported model extension {path.suffix!r}; expected .onnx, .pt, or .pth")
+    raise ValueError(f"Unsupported model extension {path.suffix!r}; expected .npz, .onnx, .pt, or .pth")
 
 
 def run_inference(
@@ -258,7 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--model",
         type=Path,
         default=None,
-        help="Path to .onnx or .pt student model (omit to auto-download from Hugging Face Hub)",
+        help="Path to .npz, .onnx, or .pt student model (omit to auto-download from Hugging Face Hub)",
     )
     parser.add_argument(
         "--repo-id",
@@ -304,7 +312,7 @@ def build_batch_parser() -> argparse.ArgumentParser:
         default="json",
         help="Export format or 'all' to emit every supported format per WAV",
     )
-    parser.add_argument("-m", "--model", type=Path, default=None, help="Path to .onnx or .pt model")
+    parser.add_argument("-m", "--model", type=Path, default=None, help="Path to .npz, .onnx, or .pt model")
     parser.add_argument(
         "--repo-id",
         type=str,

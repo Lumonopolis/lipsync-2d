@@ -1,6 +1,6 @@
 # lipsync-2d
 
-Real-time 2D lip-sync across 7 languages in a 6.55 MB Apache-2.0 ONNX model — with an interactive in-browser cue editor, custom character PNG / 9-mouth sprite-sheet preview, adaptive noisy/BGM suppression, batch CLI, and 11 production DCC exporters.
+Real-time 2D lip-sync across 7 languages in a 6.55 MB Apache-2.0 model — with native **Blender 4.3–5.2+ Extension** and **Krita 5.x Docker** (`<7 MB` offline ZIPs, zero `pip` or external binaries), an interactive Browser Studio, custom character / 9-mouth sprite-sheet preview, adaptive noisy/BGM suppression, batch CLI, and 11 production DCC exporters.
 
 **Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (28.6 s, EN/JA/ES audio)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
 
@@ -14,6 +14,9 @@ Real-time 2D lip-sync across 7 languages in a 6.55 MB Apache-2.0 ONNX model — 
 
 ## Why use it
 
+- **Native Blender 4.3–5.2+ & Krita 5.x plugins (`<7 MB` offline ZIPs):** Pure-NumPy / zero-dep C11 `CausalConvNeXt` inference (`<1e-5` parity vs ONNX; 10 s CPU audio in `~0.14 s` pure NumPy, `~0.05 s` macOS Accelerate C11, `~0.30 s` portable C11) with bundled FP16 weights — zero `pip`, zero `onnxruntime`/`vosk`/`eSpeak` wheels, and zero network downloads.
+  - **Blender (`blender-lipsync-2d`):** Reads Video Sequencer sound strips or local WAV/MP3/OGG/FLAC files and bakes stepped `CONSTANT` keyframes onto Grease Pencil v3/v2 `Time Offset` (`Fixed Frame` + layer filter), Mesh Shape Keys (`viseme_X`–`H` + optional curves/Oculus), or 2D properties / Pose Bones (Blender 5 Slotted Actions + legacy).
+  - **Krita (`krita-lipsync-2d`):** Auto-detects timeline audio (`doc.audioTracks()` / `.kra`) or local audio, reads a 9-mouth library group (`X, A–H` or Preston Blair `rest, MBP, etc, E, AI, O, U, FV, L`) or 9-frame animated reference layer, and writes stepped keyframes onto `Mouth (LipSync)`.
 - **Multilingual & real-time:** Handles 7 languages (`en, es, fr, de, zh, ko, ja`) out of the box with no phoneme dictionary or per-voice calibration, streaming at ~1.5 ms/frame (`11–16×` real-time) in browser WASM (`40 ms` lookahead).
 - **Browser Studio** turns dialogue into a five-second exposure sheet at 12, 24 or 30 fps. Select a letter, then pick a mouth card or press its letter. Drag the end of a hold to change timing. Drag in FR or DIAL to scrub. On a phone, use the cue and START tabs below the sheet.
 - **11 production exports + batch CLI:** Rhubarb JSON/TSV/XML, After Effects `.jsx`, Moho / OpenToonz `.dat` (Rhubarb or Preston Blair), Spine 4.2 JSON, Unity `.anim`, Godot 4 `.tres`, Blender 5 `.py`, Live2D JSON, and transparent RGBA PNG `.zip`, plus `lipsync-2d batch` for full dialogue folders.
@@ -27,12 +30,20 @@ With the exposure sheet focused, use ← and → to step frames, ↑ and ↓ to 
 
 Choose a format under **Deliver** to download it. PNG SEQ · ZIP renders transparent frames from your custom rig. The two built-in previews export the original v0.2 vector artwork for compatibility.
 
+## Native plugins (Blender 4.3–5.2+ & Krita 5.x)
+
+Download the self-contained `<7 MB` ZIPs from [GitHub Releases](https://github.com/Lumonopolis/lipsync-2d/releases) (or build locally with `python scripts/build_plugins.py`, which requires `numpy`, `onnx`, and `huggingface_hub` unless `--weights path/to/model.npz` is passed):
+
+- **Blender 4.3–5.2+ (`plugins/blender-lipsync-2d`):** **Edit → Preferences → Get Extensions → ▾ → Install from Disk...** → open the **LipSync** tab (`N` sidebar in 3D Viewport or Video Sequencer) → pick a **VSE Strip** or **Audio File** → **Bake Lip-Sync**.
+- **Krita 5.x (`plugins/krita-lipsync-2d`):** **Tools → Scripts → Import Python Plugin from File...** → restart Krita → **Settings → Dockers → LipSync 2D** → choose your `X, A–H` mouth group and audio → **Generate**.
+
 ## Quickstart
 
 ```bash
 pip install "lipsync-2d[onnx]"
 lipsync-2d voice.wav -f ae -o voice_ae.jsx             # json, tsv, xml, dat, ae, spine, unity, live2d, godot, blender
-lipsync-2d batch ./dialogue/ -o ./out/ -f all --fps 24 # single ONNX session across full dialogue folder
+lipsync-2d voice.wav -m lipsync_student_fp16.npz       # pure-NumPy backend (no onnxruntime needed)
+lipsync-2d batch ./dialogue/ -o ./out/ -f all --fps 24 # single session across full dialogue folder
 ```
 
 ```ts

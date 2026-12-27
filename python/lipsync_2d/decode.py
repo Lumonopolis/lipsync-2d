@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from lipsync_2d.visemes import RHUBARB_SHAPES
+from .visemes import RHUBARB_SHAPES
 
 
 @dataclass(frozen=True)

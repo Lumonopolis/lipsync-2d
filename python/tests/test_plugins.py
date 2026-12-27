@@ -1,0 +1,516 @@
+"""Tests for native Blender 4.3-5.2+ Extension and Krita 5.x Lip-Sync Docker plugins."""
+
+from __future__ import annotations
+
+import configparser
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "plugins" / "krita-lipsync-2d"))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from build_plugins import build_blender_zip, build_krita_zip, compile_krita_native_lib  # type: ignore[import-not-found]
+from krita_lipsync_2d.document import (  # type: ignore[import-not-found]
+    MouthSource,
+    apply_cues_to_document,
+    dedupe_cues_to_frames,
+    detect_document_audio,
+    find_mouth_sources,
+    match_group_children,
+    normalize_mouth_name,
+    same_node,
+)
+from krita_lipsync_2d.engine import (  # type: ignore[import-not-found]
+    MouthCue,
+    NativeLipSyncEngine,
+    RHUBARB_SHAPES,
+    _load_native_lib,
+    analyze_wav_native,
+)
+from lipsync_2d.model import LipSyncStudent
+from lipsync_2d.numpy_infer import NumpyLipSyncModel, analyze_wav_np, export_npz_weights
+
+
+class _FreshWrapperNode:
+    """Test double that mimics Krita 5.3.3 returning fresh wrapper objects per call (a is not b)."""
+
+    def __init__(self, state: dict) -> None:
+        self._s = state
+
+    def uniqueId(self) -> str:
+        return self._s["uid"]
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _FreshWrapperNode) and self._s["uid"] == other._s["uid"]
+
+    def name(self) -> str:
+        return self._s["name"]
+
+    def type(self) -> str:
+        return self._s["type"]
+
+    def animated(self) -> bool:
+        return bool(self._s["animated"])
+
+    def enableAnimation(self) -> None:
+        self._s["animated"] = True
+
+    def setVisible(self, vis: bool) -> None:
+        self._s["visible"] = bool(vis)
+
+    def parentNode(self) -> _FreshWrapperNode | None:
+        p = self._s.get("parent")
+        return _FreshWrapperNode(p) if p is not None else None
+
+    def childNodes(self) -> list[_FreshWrapperNode]:
+        return [_FreshWrapperNode(c) for c in self._s["children"]]
+
+    def addChildNode(self, node: _FreshWrapperNode, above: _FreshWrapperNode | None) -> None:
+        node._s["parent"] = self._s
+        node._s["doc"] = self._s["doc"]
+        children = self._s["children"]
+        if above is None:
+            children.insert(0, node._s)
+        else:
+            idx = next(i for i, c in enumerate(children) if c["uid"] == above._s["uid"])
+            children.insert(idx + 1, node._s)
+
+    def removeChildNode(self, node: _FreshWrapperNode) -> None:
+        self._s["children"] = [c for c in self._s["children"] if c["uid"] != node._s["uid"]]
+
+    def hasKeyframeAtTime(self, t: int) -> bool:
+        return int(t) in self._s["frames"]
+
+    def pixelData(self, x: int, y: int, w: int, h: int) -> bytes:
+        doc = self._s["doc"]
+        if self._s["animated"]:
+            return self.pixelDataAtTime(x, y, w, h, doc.currentTime())
+        return self._s["frames"].get(0, bytes(w * h * 4))
+
+    def projectionPixelData(self, x: int, y: int, w: int, h: int) -> bytes:
+        return self.pixelData(x, y, w, h)
+
+    def pixelDataAtTime(self, x: int, y: int, w: int, h: int, t: int) -> bytes:
+        frames = self._s["frames"]
+        keys = [k for k in frames.keys() if k <= int(t)]
+        if not keys:
+            return bytes(w * h * 4)
+        return frames[max(keys)][: w * h * 4]
+
+    def setPixelData(self, data: bytes, x: int, y: int, w: int, h: int) -> None:
+        doc = self._s["doc"]
+        t = doc.currentTime() if self._s["animated"] else 0
+        self._s["frames"][t] = bytes(data)
+
+
+class _MockKritaDoc:
+    def __init__(self, w: int = 32, h: int = 32, fps: int = 24, file_name: str = "") -> None:
+        self._w = w
+        self._h = h
+        self._fps = fps
+        self._time = 0
+        self._end = 10
+        self._file = file_name
+        self._audio: list[str] = []
+        self._uid_seq = 0
+        self._root_state = self._make_state("root", "grouplayer")
+        self._active_state: dict | None = None
+        self.refreshed = False
+
+    def _make_state(self, name: str, ntype: str) -> dict:
+        self._uid_seq += 1
+        return {
+            "uid": f"node-{self._uid_seq}",
+            "name": name,
+            "type": ntype,
+            "animated": False,
+            "visible": True,
+            "parent": None,
+            "children": [],
+            "frames": {},
+            "doc": self,
+        }
+
+    def width(self) -> int: return self._w
+    def height(self) -> int: return self._h
+    def framesPerSecond(self) -> int: return self._fps
+    def fileName(self) -> str: return self._file
+    def audioTracks(self) -> list[str]: return list(self._audio)
+    def setAudioTracks(self, tracks: list[str]) -> None: self._audio = list(tracks)
+    def currentTime(self) -> int: return self._time
+    def setCurrentTime(self, t: int) -> None: self._time = int(t)
+    def fullClipRangeEndTime(self) -> int: return self._end
+    def setFullClipRangeEndTime(self, t: int) -> None: self._end = int(t)
+    def waitForDone(self) -> None: pass
+    def refreshProjection(self) -> None: self.refreshed = True
+    def rootNode(self) -> _FreshWrapperNode: return _FreshWrapperNode(self._root_state)
+    def activeNode(self) -> _FreshWrapperNode | None:
+        return _FreshWrapperNode(self._active_state) if self._active_state is not None else None
+    def setActiveNode(self, node: _FreshWrapperNode) -> None:
+        self._active_state = node._s
+    def createNode(self, name: str, ntype: str) -> _FreshWrapperNode:
+        return _FreshWrapperNode(self._make_state(name, ntype))
+
+
+def test_krita_mouth_matching_and_fresh_wrapper_safety(tmp_path: Path) -> None:
+    assert normalize_mouth_name("mouth_A") == "A"
+    assert normalize_mouth_name("viseme_G") == "G"
+    assert normalize_mouth_name("MBP") == "A"
+    assert normalize_mouth_name("rest") == "X"
+
+    wav_file = tmp_path / "line.wav"
+    wav_file.write_bytes(b"RIFF")
+
+    # Test .kra maindoc.xml audio auto-detection fallback
+    kra_path = tmp_path / "scene.kra"
+    with zipfile.ZipFile(kra_path, "w") as zf:
+        zf.writestr("maindoc.xml", '<DOC><IMAGE><animation><audio masterChannelPath="line.wav"/></animation></IMAGE></DOC>')
+    doc_kra = _MockKritaDoc(file_name=str(kra_path))
+    assert detect_document_audio(doc_kra) == str(wav_file)
+
+    # Test native doc.audioTracks() detection + fresh wrapper node comparison safety
+    doc = _MockKritaDoc(w=16, h=16, fps=24)
+    doc.setAudioTracks([str(wav_file)])
+    assert detect_document_audio(doc) == str(wav_file)
+
+    root = doc.rootNode()
+    bg = doc.createNode("Background", "paintlayer")
+    root.addChildNode(bg, None)
+    doc.setActiveNode(bg)
+    # Prove our mock exhibits the exact Krita 5.3.3 fresh-wrapper behavior
+    assert doc.activeNode() is not doc.activeNode()
+    assert same_node(doc.activeNode(), doc.activeNode())
+
+    # 7-shape Preston Blair group with 'lip_' prefix (missing H/G to verify clean fallback & prefix strip!)
+    pb_grp = doc.createNode("PB Mouths", "grouplayer")
+    root.addChildNode(pb_grp, bg)
+    pb_colors = {
+        "lip_rest": bytes([10, 10, 10, 255]),
+        "lip_MBP": bytes([200, 10, 10, 255]),
+        "lip_etc": bytes([10, 200, 10, 255]),
+        "lip_E": bytes([10, 10, 200, 255]),
+        "lip_AI": bytes([200, 200, 10, 255]),
+        "lip_O": bytes([200, 10, 200, 255]),
+        "lip_U": bytes([10, 200, 200, 255]),
+    }
+    for name, px in pb_colors.items():
+        n = doc.createNode(name, "paintlayer")
+        pb_grp.addChildNode(n, None)
+        n.setPixelData(px * (16 * 16), 0, 0, 16, 16)
+
+    pb_map = match_group_children(pb_grp)
+    assert len(pb_map) == 7 and pb_map["C"].name() == "lip_E"
+    sources = find_mouth_sources(doc)
+    assert len(sources) == 1 and sources[0].kind == "group"
+
+    cues = [
+        MouthCue(0.0, 0.1, "X"),
+        MouthCue(0.1, 0.25, "A"),
+        MouthCue(0.25, 0.4, "D"),
+        MouthCue(0.4, 0.5, "G"),  # omitted in 7-shape rig -> falls back cleanly to F ("lip_U")
+        MouthCue(0.5, 0.7, "X"),
+    ]
+    allocated: list[int] = []
+    n_keys = apply_cues_to_document(
+        doc,
+        cues,
+        sources[0],
+        start_frame=0,
+        duration_s=0.7,
+        add_blank_frame_fn=lambda: allocated.append(doc.currentTime()),
+    )
+    assert n_keys == 5
+    assert allocated == [f for f, _ in dedupe_cues_to_frames(cues, fps=24.0)]
+    assert doc.refreshed is True
+    assert same_node(doc.activeNode(), bg)
+    assert doc.currentTime() == 0
+
+    out_node = [c for c in doc.rootNode().childNodes() if c.name() == "Mouth (LipSync)"][0]
+    assert out_node.animated() is True
+    assert out_node.pixelDataAtTime(0, 0, 1, 1, 0) == pb_colors["lip_rest"]
+    assert out_node.pixelDataAtTime(0, 0, 1, 1, 2) == pb_colors["lip_MBP"]
+    assert out_node.pixelDataAtTime(0, 0, 1, 1, 6) == pb_colors["lip_AI"]
+    assert out_node.pixelDataAtTime(0, 0, 1, 1, 10) == pb_colors["lip_U"]  # G -> F fallback
+
+    # 9-frame animated reference mouth layer detection & baking
+    anim_src = doc.createNode("Mouth Ref", "paintlayer")
+    anim_src.enableAnimation()
+    root.addChildNode(anim_src, None)
+    for i in range(9):
+        doc.setCurrentTime(i)
+        anim_src.setPixelData(bytes([i * 20, 100, 50, 255]) * (16 * 16), 0, 0, 16, 16)
+    doc.setCurrentTime(0)
+    anim_sources = [s for s in find_mouth_sources(doc) if s.kind == "animated"]
+    assert len(anim_sources) == 1 and len(anim_sources[0].matched_shapes) == 9
+    n_anim_keys = apply_cues_to_document(doc, cues[:3], anim_sources[0], start_frame=24, duration_s=0.4)
+    assert n_anim_keys == 3
+
+
+def test_plugin_zip_builds_and_c11_parity(tmp_path: Path) -> None:
+    torch.manual_seed(11)
+    model = LipSyncStudent().eval()
+    pt_path = tmp_path / "student.pt"
+    torch.save({"config": model.config.__dict__, "model_state_dict": model.state_dict()}, pt_path)
+    npz_fp32 = export_npz_weights(pt_path, tmp_path / "fp32.npz", dtype="float32")
+    npz_fp16 = export_npz_weights(pt_path, tmp_path / "fp16.npz", dtype="float16")
+
+    # Verify both plugin ZIP builders produce valid <7 MB self-contained archives
+    out_dir = tmp_path / "dist"
+    b_zip = build_blender_zip(npz_fp16, out_dir, version="0.4.0", blender_bin="")
+    k_zip = build_krita_zip(npz_fp16, out_dir, version="0.4.0")
+
+    assert b_zip.stat().st_size < 7 * 1024 * 1024
+    assert k_zip.stat().st_size < 7 * 1024 * 1024
+
+    with zipfile.ZipFile(b_zip, "r") as zf:
+        names = set(zf.namelist())
+        assert {"blender_manifest.toml", "__init__.py", "bake.py", "core_bridge.py", "core/numpy_infer.py", "weights/lipsync_student_fp16.npz"}.issubset(names)
+
+    with zipfile.ZipFile(k_zip, "r") as zf:
+        names = set(zf.namelist())
+        # Krita PluginImporter strictly requires the explicit trailing-slash package dir entry!
+        assert "krita_lipsync_2d/" in names
+        assert "krita_lipsync_2d/__init__.py" in names
+        assert "krita_lipsync_2d.desktop" in names
+        assert "krita_lipsync_2d/weights/lipsync_student_fp16.npz" in names
+        cfg = configparser.ConfigParser()
+        cfg.read_string(zf.read("krita_lipsync_2d.desktop").decode("utf-8"))
+        assert cfg["Desktop Entry"]["X-KDE-Library"] == "krita_lipsync_2d"
+
+    # Compile C11 native lib and verify <1e-5 parity vs pure-NumPy model
+    native_dir = tmp_path / "native"
+    compiled = compile_krita_native_lib(native_dir)
+    if compiled is not None:
+        import os
+
+        old_env = os.environ.get("LIPSYNC_2D_NATIVE_LIB")
+        os.environ["LIPSYNC_2D_NATIVE_LIB"] = str(compiled)
+        try:
+            lib = _load_native_lib()
+            assert lib is not None
+            eng = NativeLipSyncEngine(lib, npz_fp32)
+            np_model = NumpyLipSyncModel.from_npz(npz_fp32)
+
+            rng = np.random.default_rng(5)
+            mel = (rng.standard_normal((80, 80)) * 0.5).astype(np.float32)
+            v15_np, r9_np, mc_np = np_model.forward(mel)
+
+            from array import array
+            mel_arr = array("f", mel.reshape(-1).tolist())
+            v15_c, r9_c, mc_c, n_out = eng.forward(mel_arr, 80)
+            assert n_out == v15_np.shape[0]
+            assert float(np.max(np.abs(np.asarray(v15_c).reshape(n_out, 15) - v15_np))) < 1e-5
+            assert float(np.max(np.abs(np.asarray(r9_c).reshape(n_out, 9) - r9_np))) < 1e-5
+            assert float(np.max(np.abs(np.asarray(mc_c).reshape(n_out, 3) - mc_np))) < 1e-5
+
+            sample_wav = REPO_ROOT / "web" / "public" / "samples" / "phoneme_sweep.wav"
+            if sample_wav.exists():
+                c_c11, _ = analyze_wav_native(eng, sample_wav, denoise="auto")
+                res_np = analyze_wav_np(np_model, sample_wav, denoise="auto")
+                assert [(c.start, c.end, c.value) for c in c_c11] == [(c.start, c.end, c.value) for c in res_np.cues]
+            eng.close()
+        finally:
+            if old_env is None:
+                os.environ.pop("LIPSYNC_2D_NATIVE_LIB", None)
+            else:
+                os.environ["LIPSYNC_2D_NATIVE_LIB"] = old_env
+
+    # If Blender binary is installed locally, validate the Blender extension ZIP directly
+    blender_bin = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
+    if Path(blender_bin).exists():
+        proc = subprocess.run([blender_bin, "--command", "extension", "validate", str(b_zip)], capture_output=True, text=True)
+        assert proc.returncode == 0, f"Blender extension validation failed:\n{proc.stdout}\n{proc.stderr}"
+
+
+def test_krita_c11_edge_cases_and_validation(tmp_path: Path) -> None:
+    import os
+    import struct
+    from array import array
+    from krita_lipsync_2d.engine import load_wav_mono_f32  # type: ignore[import-not-found]
+
+    # Malformed WAV with sample_rate=0, channels=0, or bits=4 must raise ValueError
+    for tag, bad_hdr in (
+        ("sr0", struct.pack("<HHIIHH", 1, 1, 0, 0, 2, 16)),
+        ("ch0", struct.pack("<HHIIHH", 1, 0, 16000, 0, 0, 16)),
+        ("b4", struct.pack("<HHIIHH", 1, 1, 16000, 8000, 0, 4)),
+    ):
+        bad_wav = tmp_path / f"{tag}.wav"
+        bad_wav.write_bytes(b"RIFF" + struct.pack("<I", 4 + 8 + len(bad_hdr) + 8 + 4) + b"WAVE" + b"fmt " + struct.pack("<I", len(bad_hdr)) + bad_hdr + b"data" + struct.pack("<I", 4) + b"\x00\x00\x00\x00")
+        try:
+            load_wav_mono_f32(bad_wav)
+            raise AssertionError(f"Expected ValueError for {tag} WAV")
+        except ValueError:
+            pass
+
+    # Valid 48 kHz 24-bit stereo WAV round-trip + C11 resampler + short-input guard
+    sr = 48000
+    t = np.arange(4800, dtype=np.float64) / sr
+    sig = 0.4 * np.sin(2.0 * np.pi * 440.0 * t)
+    i24 = np.round(sig * 8388607.0).astype(np.int32)
+    raw24 = np.stack([(i24 & 0xFF).astype(np.uint8), ((i24 >> 8) & 0xFF).astype(np.uint8), ((i24 >> 16) & 0xFF).astype(np.uint8)], axis=1)
+    st24 = np.concatenate([raw24, raw24], axis=1).tobytes()
+    fmt24 = struct.pack("<HHIIHH", 1, 2, sr, sr * 6, 6, 24)
+    wav24 = tmp_path / "st24_48k.wav"
+    wav24.write_bytes(b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt24) + 8 + len(st24)) + b"WAVE" + b"fmt " + struct.pack("<I", len(fmt24)) + fmt24 + b"data" + struct.pack("<I", len(st24)) + st24)
+    mono, got_sr = load_wav_mono_f32(wav24)
+    assert got_sr == sr and len(mono) == 4800 and abs(max(mono) - 0.4) < 1e-3
+
+    # Invalid .npz weight shapes must raise ValueError cleanly before reaching C11
+    compiled = compile_krita_native_lib(tmp_path / "native")
+    if compiled is not None:
+        old_env = os.environ.get("LIPSYNC_2D_NATIVE_LIB")
+        os.environ["LIPSYNC_2D_NATIVE_LIB"] = str(compiled)
+        try:
+            lib = _load_native_lib()
+            assert lib is not None
+            bad_npz = tmp_path / "bad_shape.npz"
+            np.savez(bad_npz, stem_w=np.zeros((10, 10), dtype=np.float16))
+            try:
+                NativeLipSyncEngine(lib, bad_npz)
+                raise AssertionError("Expected ValueError on invalid .npz weight shape")
+            except ValueError:
+                pass
+
+            # Valid model: t_10ms < 2 and empty audio return cleanly without crashing
+            pt_path = tmp_path / "s.pt"
+            m = LipSyncStudent().eval()
+            torch.save({"config": m.config.__dict__, "model_state_dict": m.state_dict()}, pt_path)
+            npz_ok = export_npz_weights(pt_path, tmp_path / "ok.npz", dtype="float16")
+            eng = NativeLipSyncEngine(lib, npz_ok)
+            v15, r9, mc, n_out = eng.forward(array("f", [0.0] * 80), 1)
+            assert n_out == 0 and len(v15) == 0 and len(r9) == 0 and len(mc) == 0
+            rs = eng.resample_16k(mono, sr)
+            assert abs(len(rs) - 1600) <= 2
+            # C11 STFT guard: win_len > 512 must return -1 safely (no stack overflow!)
+            import ctypes
+            dummy = (ctypes.c_float * 600)()
+            assert lib.ls2d_stft_power_512(dummy, 600, 0, 600, 160, dummy, dummy) == -1
+            eng.close()
+        finally:
+            if old_env is None:
+                os.environ.pop("LIPSYNC_2D_NATIVE_LIB", None)
+            else:
+                os.environ["LIPSYNC_2D_NATIVE_LIB"] = old_env
+
+
+def test_blender_bake_timing_slot_isolation_and_filter_clearing() -> None:
+    import importlib.util
+    import types
+
+    # Load blender bake module directly with a stubbed relative core_bridge (no bpy required!)
+    pkg_name = "_blender_lipsync_test_pkg"
+    pkg = types.ModuleType(pkg_name)
+    pkg.__path__ = [str(REPO_ROOT / "plugins" / "blender-lipsync-2d")]
+    sys.modules[pkg_name] = pkg
+    spec_cb = importlib.util.spec_from_file_location(f"{pkg_name}.core_bridge", REPO_ROOT / "plugins" / "blender-lipsync-2d" / "core_bridge.py")
+    mod_cb = importlib.util.module_from_spec(spec_cb)
+    sys.modules[f"{pkg_name}.core_bridge"] = mod_cb
+    spec_cb.loader.exec_module(mod_cb)
+    spec_bk = importlib.util.spec_from_file_location(f"{pkg_name}.bake", REPO_ROOT / "plugins" / "blender-lipsync-2d" / "bake.py")
+    bake = importlib.util.module_from_spec(spec_bk)
+    sys.modules[f"{pkg_name}.bake"] = bake
+    spec_bk.loader.exec_module(bake)
+
+    # 1. Extended-left VSE SoundStrip (negative left_handle_offset = -10 frames at 24 fps)
+    class _Strip:
+        left_handle = 10.0
+        right_handle = 70.0
+        left_handle_offset = -10.0
+        content_trim_start = 0.0
+        sound_offset = 0.0
+
+    sf, t0, t1 = bake._strip_timing(_Strip(), fps=24.0)
+    assert sf == 20 and t0 == 0.0 and abs(t1 - (50.0 / 24.0)) < 1e-6
+
+    # Positive trim
+    class _TrimStrip:
+        left_handle = 15.0
+        right_handle = 63.0
+        left_handle_offset = 12.0
+        content_trim_start = 0.0
+        sound_offset = 0.5
+
+    sf2, t02, t12 = bake._strip_timing(_TrimStrip(), fps=24.0)
+    assert sf2 == 15 and abs(t02 - 1.0) < 1e-6 and abs(t12 - 3.0) < 1e-6
+
+    # 2. Slotted Actions isolation + scoped interpolation + unconditional tree_node_filter clearing
+    class _KP:
+        def __init__(self, x: float, y: float, interp: str = "BEZIER") -> None:
+            self.co = [x, y]
+            self.interpolation = interp
+
+    class _KPs(list):
+        def remove(self, item, fast: bool = False) -> None:
+            super().remove(item)
+
+    class _FC:
+        def __init__(self, path: str, kps: list[_KP]) -> None:
+            self.data_path = path
+            self.keyframe_points = _KPs(kps)
+        def update(self) -> None: pass
+
+    slot_a = types.SimpleNamespace(handle=1)
+    slot_b = types.SimpleNamespace(handle=2)
+    fc_a = _FC('modifiers["LipSync"].offset', [_KP(1, 1, "BEZIER"), _KP(5, 2, "BEZIER"), _KP(100, 9, "BEZIER")])
+    fc_b = _FC('modifiers["LipSync"].offset', [_KP(5, 7, "BEZIER")])
+    action = types.SimpleNamespace(
+        layers=[types.SimpleNamespace(strips=[types.SimpleNamespace(channelbags=[
+            types.SimpleNamespace(slot=slot_a, slot_handle=1, fcurves=[fc_a]),
+            types.SimpleNamespace(slot=slot_b, slot_handle=2, fcurves=[fc_b]),
+        ])])]
+    )
+
+    class _Mod:
+        name = "LipSync"
+        type = "GREASE_PENCIL_TIME"
+        mode = "NORMAL"
+        tree_node_filter = "Mouth"
+        offset = 1
+        def keyframe_insert(self, data_path: str, frame: int) -> None:
+            fc_a.keyframe_points.append(_KP(float(frame), float(self.offset), "BEZIER"))
+
+    mod = _Mod()
+    mods = {"LipSync": mod}
+    obj = types.SimpleNamespace(
+        name="CharA",
+        type="GREASEPENCIL",
+        modifiers=mods,
+        animation_data=types.SimpleNamespace(action=action, action_slot=slot_a),
+    )
+    from lipsync_2d.decode import MouthCue as CoreCue
+    from lipsync_2d.numpy_infer import AnalysisResult
+    res = AnalysisResult(
+        cues=[CoreCue(0.0, 0.25, "A"), CoreCue(0.25, 0.5, "D")],
+        viseme15_probs=np.zeros((25, 15), dtype=np.float32),
+        rhubarb9_probs=np.zeros((25, 9), dtype=np.float32),
+        mouth_curves=np.zeros((25, 3), dtype=np.float32),
+        duration=0.5,
+        denoise_strength=0.0,
+        clip_snr_db=40.0,
+    )
+    n_k = bake.bake_grease_pencil(obj, res, fps=24.0, start_frame=1, layer_filter="")
+    assert n_k == 2
+    assert mod.tree_node_filter == ""  # cleared unconditionally!
+    # Slot B untouched!
+    assert len(fc_b.keyframe_points) == 1 and fc_b.keyframe_points[0].interpolation == "BEZIER"
+    # Slot A keyframe at frame 100 outside baked range kept BEZIER, baked range [1..13] set CONSTANT!
+    k100 = [kp for kp in fc_a.keyframe_points if kp.co[0] == 100.0][0]
+    assert k100.interpolation == "BEZIER"
+    baked = [kp for kp in fc_a.keyframe_points if kp.co[0] <= 20.0]
+    assert len(baked) == 2 and all(kp.interpolation == "CONSTANT" for kp in baked)
+
+    # Slotted Action with action_slot=None must return [] and NEVER touch other objects' channelbags!
+    obj_unassigned = types.SimpleNamespace(
+        name="CharC",
+        animation_data=types.SimpleNamespace(action=action, action_slot=None),
+    )
+    assert bake._iter_owner_fcurves(obj_unassigned) == []
+    assert bake._rna_escape('Mouth "Main" \\ 1') == 'Mouth \\"Main\\" \\\\ 1'
+

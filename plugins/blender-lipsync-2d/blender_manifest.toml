@@ -1,0 +1,21 @@
+schema_version = "1.0.0"
+
+id = "lipsync_2d"
+version = "0.4.0"
+name = "LipSync 2D"
+tagline = "Offline 7-language lip-sync for 2D Grease Pencil and 3D rigs"
+maintainer = "Lumonopolis <https://github.com/Lumonopolis/lipsync-2d>"
+type = "add-on"
+website = "https://github.com/Lumonopolis/lipsync-2d"
+tags = ["Animation", "Grease Pencil", "Sequencer"]
+blender_version_min = "4.3.0"
+license = ["SPDX:Apache-2.0"]
+copyright = ["2026 Lumonopolis"]
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "*.pyc",
+  "/.git/",
+  "*.DS_Store",
+]
