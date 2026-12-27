@@ -1,6 +1,6 @@
 # lipsync-2d
 
-Real-time 2D lip-sync across 7 languages in a 6.55 MB Apache-2.0 model — with native **Blender 4.3–5.2+ Extension** and **Krita 5.x Docker** (`<7 MB` offline ZIPs, zero `pip` or external binaries), an interactive Browser Studio, custom character / 9-mouth sprite-sheet preview, adaptive noisy/BGM suppression, batch CLI, and 11 production DCC exporters.
+Real-time 2D lip-sync across 7 languages in a 6.55 MiB Apache-2.0 model — with native **Blender 4.3–5.2+ Extension** and **Krita 5.x Docker** (`<7 MB` offline ZIPs, zero `pip` or external binaries), an interactive Browser Studio, custom character / 9-mouth sprite-sheet preview, adaptive noisy/BGM suppression, batch CLI, and 11 production DCC exporters.
 
 **Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (28.6 s, EN/JA/ES audio)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
 
@@ -42,9 +42,10 @@ Download the self-contained `<7 MB` ZIPs from [GitHub Releases](https://github.c
 ```bash
 pip install "lipsync-2d[onnx]"
 lipsync-2d voice.wav -f ae -o voice_ae.jsx             # json, tsv, xml, dat, ae, spine, unity, live2d, godot, blender
-lipsync-2d voice.wav -m lipsync_student_fp16.npz       # pure-NumPy backend (no onnxruntime needed)
 lipsync-2d batch ./dialogue/ -o ./out/ -f all --fps 24 # single session across full dialogue folder
 ```
+
+For pure-NumPy inference without `onnxruntime` (`pip install lipsync-2d`), pass `-m path/to/lipsync_student_fp16.npz` using `weights/lipsync_student_fp16.npz` from either plugin ZIP (or exported via `lipsync_2d.export_npz_weights`).
 
 ```ts
 // npm install lipsync-2d-web (serve onnxruntime-web/dist WASM files at /ort/)
