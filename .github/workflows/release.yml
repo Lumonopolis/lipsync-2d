@@ -4,6 +4,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to attach built plugin ZIPs to (e.g. v0.4.0)"
+        required: false
+        default: ""
 
 jobs:
   publish-pypi:
@@ -58,7 +63,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             artifact: native-macos
             is_windows: false
             cmd: clang -O3 -std=c11 -fPIC -shared -mmacosx-version-min=11.0 -arch arm64 -arch x86_64 -framework Accelerate plugins/krita-lipsync-2d/csrc/lipsync2d_native.c -o native-out/liblipsync2d.dylib -lm
@@ -116,8 +121,9 @@ jobs:
           python scripts/build_plugins.py --version "${VERSION}" --native-libs-dir native-libs --out-dir dist-plugins
           ls -lh dist-plugins
       - name: Attach plugin ZIPs to GitHub Release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" dist-plugins/*.zip --clobber
+          gh release upload "${TARGET_TAG}" dist-plugins/*.zip --clobber
