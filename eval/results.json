@@ -1,4 +1,5 @@
 {
+  "version": "0.5.0",
   "params": 3407643,
   "split_counts": {
     "train": 27427,
@@ -6,56 +7,66 @@
     "test": 3600
   },
   "student_metrics": {
-    "rhubarb9_macro_f1": 0.736384,
-    "rhubarb9_weighted_f1": 0.858795,
+    "rhubarb9_macro_f1": 0.731441,
+    "rhubarb9_weighted_f1": 0.855627,
     "rhubarb9_per_class_f1": {
-      "X": 0.971677,
-      "A": 0.732636,
-      "B": 0.841976,
-      "C": 0.667849,
-      "D": 0.750188,
-      "E": 0.681929,
-      "F": 0.640313,
-      "G": 0.656131,
-      "H": 0.684755
+      "X": 0.969629,
+      "A": 0.728036,
+      "B": 0.840064,
+      "C": 0.66517,
+      "D": 0.738004,
+      "E": 0.674964,
+      "F": 0.638801,
+      "G": 0.647954,
+      "H": 0.680351
     },
-    "bilabial_A_f1": 0.732636,
-    "labiodental_G_f1": 0.656131,
-    "silence_fp_jaw_flap_pct": 1.9307,
-    "viseme15_macro_f1": 0.718408,
-    "viseme15_weighted_f1": 0.829253,
+    "bilabial_A_f1": 0.728036,
+    "labiodental_G_f1": 0.647954,
+    "silence_fp_jaw_flap_pct": 2.4492,
+    "viseme15_macro_f1": 0.713467,
+    "viseme15_weighted_f1": 0.825642,
     "viseme15_per_class_f1": {
-      "sil": 0.971385,
-      "PP": 0.728964,
-      "FF": 0.653845,
-      "TH": 0.595509,
-      "DD": 0.687194,
-      "kk": 0.710736,
-      "CH": 0.765417,
-      "SS": 0.825527,
-      "nn": 0.726895,
-      "RR": 0.652942,
-      "aa": 0.757421,
-      "E": 0.676538,
-      "ih": 0.719288,
-      "oh": 0.664343,
-      "ou": 0.640123
+      "sil": 0.969311,
+      "PP": 0.723939,
+      "FF": 0.647181,
+      "TH": 0.583704,
+      "DD": 0.684728,
+      "kk": 0.710167,
+      "CH": 0.762364,
+      "SS": 0.822584,
+      "nn": 0.72421,
+      "RR": 0.647303,
+      "aa": 0.744328,
+      "E": 0.672999,
+      "ih": 0.715614,
+      "oh": 0.655732,
+      "ou": 0.637838
     },
-    "bilabial_PP_f1": 0.728964,
-    "labiodental_FF_f1": 0.653845,
-    "boundary_onset_mae_ms": 11.4897,
-    "high_pitch_rhubarb9_macro_f1": 0.702616,
-    "high_pitch_relative_f1_drop_pct": 4.5857,
+    "bilabial_PP_f1": 0.723939,
+    "labiodental_FF_f1": 0.647181,
+    "boundary_onset_mae_ms": 11.6627,
+    "high_pitch_rhubarb9_macro_f1": 0.698245,
+    "high_pitch_relative_f1_drop_pct": 4.5384,
     "dedicated_silence_fp_pct": 0.0,
     "per_language_r9_macro_f1": {
-      "en": 0.755546,
-      "fr": 0.701965,
-      "zh": 0.671562,
-      "de": 0.683113,
-      "ko": 0.668157,
-      "es": 0.7909,
-      "ja": 0.611264
+      "en": 0.746799,
+      "fr": 0.702106,
+      "zh": 0.671988,
+      "de": 0.682921,
+      "ko": 0.668041,
+      "es": 0.791245,
+      "ja": 0.600793
     }
+  },
+  "student_v04_metrics_ref": {
+    "en": 0.7555,
+    "fr": 0.702,
+    "zh": 0.6716,
+    "de": 0.6831,
+    "ko": 0.6682,
+    "es": 0.7909,
+    "ja": 0.6113,
+    "rhubarb9_macro_f1": 0.7364
   },
   "mfcc_baseline_metrics": {
     "rhubarb9_macro_f1": 0.270693,
@@ -79,27 +90,27 @@
   "onnx_benchmarks": {
     "offline_fp32": {
       "onnx_size_mb": 13.046,
-      "ms_per_20ms_frame": 0.164
+      "ms_per_20ms_frame": 0.0996
     },
     "streaming_fp32": {
       "onnx_size_mb": 13.0342,
-      "ms_per_20ms_frame": 2.3177
+      "ms_per_20ms_frame": 1.5787
     },
     "offline_fp16": {
       "onnx_size_mb": 6.5466,
-      "ms_per_20ms_frame": 0.1209
+      "ms_per_20ms_frame": 0.1065
     },
     "streaming_fp16": {
       "onnx_size_mb": 6.5352,
-      "ms_per_20ms_frame": 1.8505
+      "ms_per_20ms_frame": 1.8696
     },
     "offline_int8": {
       "onnx_size_mb": 3.5739,
-      "ms_per_20ms_frame": 0.0883
+      "ms_per_20ms_frame": 0.0856
     },
     "streaming_int8": {
       "onnx_size_mb": 3.5549,
-      "ms_per_20ms_frame": 1.0991
+      "ms_per_20ms_frame": 1.1373
     }
   }
 }

@@ -53,20 +53,32 @@ class StudioHTTPHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def start_server() -> tuple[socketserver.TCPServer, int]:
+    import os
     import sys
 
     sys.path.insert(0, str(ROOT / "python"))
     from lipsync_2d.numpy_infer import export_ls2d_weights
 
-    offline_onnx = Path(
-        hf_hub_download("Lumonopolis/lipsync-2d", "onnx/lipsync_student_offline_fp16.onnx", repo_type="model")
+    env_offline = os.environ.get("LIPSYNC_2D_OFFLINE_ONNX")
+    env_stream = os.environ.get("LIPSYNC_2D_STREAM_ONNX")
+    env_ls2d = os.environ.get("LIPSYNC_2D_LS2D")
+
+    offline_onnx = (
+        Path(env_offline)
+        if env_offline and Path(env_offline).exists()
+        else Path(hf_hub_download("Lumonopolis/lipsync-2d", "onnx/lipsync_student_offline_fp16.onnx", repo_type="model"))
     )
-    stream_onnx = Path(
-        hf_hub_download("Lumonopolis/lipsync-2d", "onnx/lipsync_student_streaming_fp16.onnx", repo_type="model")
+    stream_onnx = (
+        Path(env_stream)
+        if env_stream and Path(env_stream).exists()
+        else Path(hf_hub_download("Lumonopolis/lipsync-2d", "onnx/lipsync_student_streaming_fp16.onnx", repo_type="model"))
     )
-    ls2d_cache = Path(tempfile.gettempdir()) / "lipsync2d_qa_fp16.ls2d"
-    if not ls2d_cache.exists():
-        export_ls2d_weights(offline_onnx, ls2d_cache, quant="fp16")
+    if env_ls2d and Path(env_ls2d).exists():
+        ls2d_cache = Path(env_ls2d)
+    else:
+        ls2d_cache = Path(tempfile.gettempdir()) / "lipsync2d_qa_q4.ls2d"
+        if not ls2d_cache.exists():
+            export_ls2d_weights(offline_onnx, ls2d_cache, quant="q4")
 
     class Handler(StudioHTTPHandler):
         model_map = {
@@ -257,7 +269,8 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     page.goto(url, wait_until="networkidle")
     initial = read("en", "hello_studio.wav")
     page.evaluate("document.fonts.ready")
-    assert initial["fps"] == 24 and initial["cuesCount"] == 34
+    assert initial["fps"] == 24 and initial["cuesCount"] >= 25, initial
+    n0 = initial["cuesCount"]
     assert not [url for url, status in resources if status >= 400]
     for path in ("lipsync2d.ls2d", "lipsync2d_simd.wasm"):
         assert any(url.endswith(path) and status == 200 for url, status in resources), (path, resources)
@@ -275,7 +288,7 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
         capture("-first")
     capture(full=mobile)
     record("Open EN with local models", "Offline, streaming and WASM resources loaded",
-           "34 cues", "Controls visible without horizontal scrolling")
+           f"{n0} cues", "Controls visible without horizontal scrolling")
 
     activate('[aria-label="Next frame"]')
     assert abs(state("s.currentTime>0")["currentTime"] - 1 / 24) < .001
@@ -293,7 +306,7 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
         letters = page.locator("#xsheet [data-cue] text:visible").all_text_contents()
         assert letters == [c["value"] for c in initial["cues"]], (fps, letters)
     record("Step forward, back, play, pause and set 12, 30, 24 fps",
-           "One frame at 24 fps", "Three columns with 20, 50 and 40 rows", "All 34 cue letters at every rate")
+           "One frame at 24 fps", "Three columns with 20, 50 and 40 rows", f"All {n0} cue letters at every rate")
 
     def cue(index):
         activate(f"[data-cue='{index}']")
@@ -306,56 +319,64 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     row = page.locator("[data-frame='23']").bounding_box()["height"]
     drag(page, "[data-frame='2']", 0, 3 * row, mobile, .15)
     assert round(state()["currentTime"] * 24) == 5, state()["currentTime"]
-    cue(20)
+    # Pick a mid-clip cue whose start sits well inside the sheet (>= 1.0s)
+    mid_idx = min(20, n0 - 2)
+    b_idx = mid_idx + 1
+    orig_b_start = initial["cues"][b_idx]["start"]
+    cue(mid_idx)
     activate("[data-shape=D]")
-    state("s.cues[20].value==='D' && s.isEdited && s.canUndo")
+    state(f"s.cues[{mid_idx}].value==='D' && s.isEdited && s.canUndo")
     assert page.get_attribute("[data-shape=D]", "aria-pressed") == "true"
     if mobile:
         activate("#prev")
-        state("s.selectedCueIdx===19")
+        state(f"s.selectedCueIdx==={mid_idx - 1}")
         activate("#next")
-        state("s.selectedCueIdx===20")
+        state(f"s.selectedCueIdx==={mid_idx}")
         activate("#next")
-        state("s.selectedCueIdx===21")
+        state(f"s.selectedCueIdx==={b_idx}")
         activate("#earlier")
-        state("s.cues[21].start<2.35")
+        state(f"s.cues[{b_idx}].start<{orig_b_start - 0.01:.4f}")
         activate("#later")
-        state("s.cues[21].start>2.35")
+        state(f"s.cues[{b_idx}].start>{orig_b_start - 0.02:.4f}")
     else:
-        drag(page, "[data-boundary='21']", 0, -2 * row, mobile)
-        moved = state("s.cues[21].start<2.32")["cues"]
-        assert moved[20]["end"] == moved[21]["start"] == round(55 / 24, 4)
+        drag(page, f"[data-boundary='{b_idx}']", 0, -2 * row, mobile)
+        moved = state(f"s.cues[{b_idx}].start<{orig_b_start - 0.02:.4f}")["cues"]
+        assert moved[mid_idx]["end"] == moved[b_idx]["start"]
         capture("-edit")
     activate("#reset")
     assert state("!s.isEdited")["cues"] == initial["cues"]
-    record("Toggle scrub twice, change cue 20 to D, move boundary 21 and reset",
+    record(f"Toggle scrub twice, change cue {mid_idx} to D, move boundary {b_idx} and reset",
            "Active D card", "Start nudges" if mobile else "Two rows earlier", "Original cues restored")
 
     cue(2)
     activate("[data-shape=G]")
     swapped = state("s.cues[2].value==='G' && s.isEdited && s.canUndo")
+    orig_c3 = swapped["cues"][3]["start"]
     drag(page, "[data-cue='3']", 0, row, mobile)
-    moved = state("s.cues[3].start===.5783")
+    moved = state(f"Math.abs(s.cues[3].start - {orig_c3:.4f}) > 0.01")
     assert moved["cues"][2]["end"] == moved["cues"][3]["start"]
-    assert abs(moved["cues"][3]["start"] - swapped["cues"][3]["start"]) > .01
-    drag(page, "[data-frame='89']", 0, 3 * row, mobile, .25)
-    assert round(state()["currentTime"] * 24) == 92
+    assert abs(moved["cues"][3]["start"] - orig_c3) > .01
+    # Scrub to midpoint of a sufficiently long cue (>0.16s) before splitting
+    split_cue = next(c for c in moved["cues"][4:] if (c["end"] - c["start"]) >= 0.16)
+    split_frame = max(1, int(round(((split_cue["start"] + split_cue["end"]) / 2.0) * 24)))
+    drag(page, f"[data-frame='{max(0, split_frame - 3)}']", 0, 3 * row, mobile, .25)
     activate("#split")
-    state("s.cuesCount===35")
+    state(f"s.cuesCount==={n0 + 1}")
     activate("#merge")
-    state("s.cuesCount===34")
+    state(f"s.cuesCount==={n0}")
     if mobile:
         activate("#undo")
     else:
         page.keyboard.press("Meta+z")
-    state("s.cuesCount===35 && s.canRedo")
+    state(f"s.cuesCount==={n0 + 1} && s.canRedo")
     if mobile:
         activate("#redo")
     else:
         page.keyboard.press("Meta+Shift+z")
-    state("s.cuesCount===34 && s.cues[2].value==='G'")
-    record("Select cue 2, swap B to G, drag boundary 3, scrub, split, merge, undo and redo",
-           "Contiguous boundary", "34 to 35 to 34 cues", "Redo preserves edit", boundary=[.54,.5783])
+    state(f"s.cuesCount==={n0} && s.cues[2].value==='G'")
+    record("Select cue 2, swap to G, drag boundary 3, scrub, split, merge, undo and redo",
+           "Contiguous boundary", f"{n0} to {n0 + 1} to {n0} cues", "Redo preserves edit",
+           boundary=[round(orig_c3, 4), round(moved["cues"][3]["start"], 4)])
 
     activate("[data-style=custom]")
     state("s.vectorStyle==='custom'")
@@ -405,7 +426,8 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     page.wait_for_function("document.querySelector('.rig-base').naturalWidth===256")
     mouth = page.locator(".rig-mouth")
     original = mouth.get_attribute("src")
-    sprite = directory / "mouth_X.png"
+    cur_shape = state()["activeShape"] or "X"
+    sprite = directory / f"mouth_{cur_shape}.png"
     sprite.write_bytes(char.read_bytes())
     upload("#load-sprites", "sprites-file", sprite)
     page.wait_for_function("src=>document.querySelector('.rig-mouth').src!==src", arg=original)

@@ -1,6 +1,6 @@
 {
   "dataset": "kylelovesllms/timit_asr (official test split, human hand-annotated 61-phone timestamps)",
-  "model": "lipsync2d.onnx",
+  "model": "lipsync_student_offline_fp16.onnx",
   "n_unique_speakers": 90,
   "unique_speakers_by_sex": {
     "M": 45,
@@ -9,46 +9,46 @@
   "normal_0st": {
     "n_utterances": 90,
     "lipsync_2d_raw": {
-      "rhubarb9_macro_f1": 0.615086,
-      "rhubarb9_weighted_f1": 0.665867,
+      "rhubarb9_macro_f1": 0.619176,
+      "rhubarb9_weighted_f1": 0.67041,
       "rhubarb9_per_class_f1": {
-        "X": 0.775987,
-        "A": 0.556929,
-        "B": 0.761866,
-        "C": 0.492208,
-        "D": 0.648155,
-        "E": 0.537936,
-        "F": 0.608607,
-        "G": 0.56465,
-        "H": 0.589438
+        "X": 0.783497,
+        "A": 0.575585,
+        "B": 0.766141,
+        "C": 0.497283,
+        "D": 0.638919,
+        "E": 0.549887,
+        "F": 0.587286,
+        "G": 0.595948,
+        "H": 0.578035
       },
-      "bilabial_A_f1": 0.556929,
-      "labiodental_G_f1": 0.56465,
-      "silence_fp_jaw_flap_pct": 5.3563,
-      "boundary_onset_mae_ms": 19.0741
+      "bilabial_A_f1": 0.575585,
+      "labiodental_G_f1": 0.595948,
+      "silence_fp_jaw_flap_pct": 5.7494,
+      "boundary_onset_mae_ms": 18.7628
     },
     "lipsync_2d_viterbi": {
-      "rhubarb9_macro_f1": 0.615695,
-      "rhubarb9_weighted_f1": 0.662806,
+      "rhubarb9_macro_f1": 0.617762,
+      "rhubarb9_weighted_f1": 0.666705,
       "rhubarb9_per_class_f1": {
-        "X": 0.777238,
-        "A": 0.554611,
-        "B": 0.754441,
-        "C": 0.456655,
-        "D": 0.656118,
-        "E": 0.546485,
-        "F": 0.61233,
-        "G": 0.56799,
-        "H": 0.615385
+        "X": 0.784403,
+        "A": 0.565217,
+        "B": 0.759096,
+        "C": 0.469677,
+        "D": 0.647403,
+        "E": 0.554226,
+        "F": 0.584867,
+        "G": 0.60693,
+        "H": 0.58804
       },
-      "bilabial_A_f1": 0.554611,
-      "labiodental_G_f1": 0.56799,
-      "silence_fp_jaw_flap_pct": 5.7002,
-      "boundary_onset_mae_ms": 25.2192
+      "bilabial_A_f1": 0.565217,
+      "labiodental_G_f1": 0.60693,
+      "silence_fp_jaw_flap_pct": 6.5848,
+      "boundary_onset_mae_ms": 25.3093
     },
     "lipsync_2d_by_sex_macro_f1": {
-      "M": 0.618793,
-      "F": 0.611392
+      "M": 0.616595,
+      "F": 0.621018
     },
     "rhubarb_v1_14_phonetic": {
       "rhubarb9_macro_f1": 0.43212,
@@ -77,46 +77,46 @@
   "high_pitch_plus4st": {
     "n_utterances": 90,
     "lipsync_2d_raw": {
-      "rhubarb9_macro_f1": 0.495992,
-      "rhubarb9_weighted_f1": 0.564905,
+      "rhubarb9_macro_f1": 0.520805,
+      "rhubarb9_weighted_f1": 0.584965,
       "rhubarb9_per_class_f1": {
-        "X": 0.646823,
-        "A": 0.360816,
-        "B": 0.685149,
-        "C": 0.385185,
-        "D": 0.607706,
-        "E": 0.438165,
-        "F": 0.478481,
-        "G": 0.396442,
-        "H": 0.465162
+        "X": 0.660381,
+        "A": 0.381403,
+        "B": 0.69955,
+        "C": 0.41115,
+        "D": 0.622021,
+        "E": 0.471068,
+        "F": 0.496203,
+        "G": 0.4533,
+        "H": 0.492174
       },
-      "bilabial_A_f1": 0.360816,
-      "labiodental_G_f1": 0.396442,
-      "silence_fp_jaw_flap_pct": 4.9631,
-      "boundary_onset_mae_ms": 34.7972
+      "bilabial_A_f1": 0.381403,
+      "labiodental_G_f1": 0.4533,
+      "silence_fp_jaw_flap_pct": 5.3563,
+      "boundary_onset_mae_ms": 31.9213
     },
     "lipsync_2d_viterbi": {
-      "rhubarb9_macro_f1": 0.490334,
-      "rhubarb9_weighted_f1": 0.56248,
+      "rhubarb9_macro_f1": 0.521996,
+      "rhubarb9_weighted_f1": 0.585871,
       "rhubarb9_per_class_f1": {
-        "X": 0.652839,
-        "A": 0.341098,
-        "B": 0.686028,
-        "C": 0.355204,
-        "D": 0.618813,
-        "E": 0.440926,
-        "F": 0.454308,
-        "G": 0.40052,
-        "H": 0.463265
+        "X": 0.665262,
+        "A": 0.377298,
+        "B": 0.694774,
+        "C": 0.398243,
+        "D": 0.644471,
+        "E": 0.481541,
+        "F": 0.467635,
+        "G": 0.472258,
+        "H": 0.496479
       },
-      "bilabial_A_f1": 0.341098,
-      "labiodental_G_f1": 0.40052,
-      "silence_fp_jaw_flap_pct": 5.6511,
-      "boundary_onset_mae_ms": 42.1958
+      "bilabial_A_f1": 0.377298,
+      "labiodental_G_f1": 0.472258,
+      "silence_fp_jaw_flap_pct": 6.8796,
+      "boundary_onset_mae_ms": 38.5006
     },
     "lipsync_2d_by_sex_macro_f1": {
-      "M": 0.524765,
-      "F": 0.465931
+      "M": 0.546803,
+      "F": 0.492583
     },
     "rhubarb_v1_14_phonetic": {
       "rhubarb9_macro_f1": 0.343971,
@@ -142,7 +142,8 @@
       "F": 0.27739
     }
   },
-  "lipsync_2d_raw_plus4st_rel_drop_pct": 19.36,
-  "lipsync_2d_viterbi_plus4st_rel_drop_pct": 20.36,
-  "rhubarb_v1_14_phonetic_plus4st_rel_drop_pct": 20.4
+  "lipsync_2d_raw_plus4st_rel_drop_pct": 15.89,
+  "lipsync_2d_viterbi_plus4st_rel_drop_pct": 15.5,
+  "rhubarb_v1_14_phonetic_plus4st_rel_drop_pct": 20.4,
+  "version": "0.5.0"
 }

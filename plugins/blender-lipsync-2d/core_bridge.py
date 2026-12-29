@@ -33,7 +33,7 @@ _MODEL_CACHE: dict[str, NumpyLipSyncModel] = {}
 
 
 def resolve_weights_path(explicit: str | Path | None = None) -> Path:
-    """Locate bundled lipsync_student_fp16.npz (or LIPSYNC_2D_NPZ env override)."""
+    """Locate bundled .npz weights (q4/q8/fp16) or LIPSYNC_2D_NPZ env override."""
     if explicit:
         p = Path(explicit)
         if p.exists():
@@ -44,14 +44,12 @@ def resolve_weights_path(explicit: str | Path | None = None) -> Path:
         if p.exists():
             return p
     here = Path(__file__).resolve().parent
-    for rel in (
-        here / "weights" / "lipsync_student_fp16.npz",
-        here / "lipsync_student_fp16.npz",
-    ):
-        if rel.exists():
-            return rel
+    for fname in ("lipsync_student_q4.npz", "lipsync_student_q8.npz", "lipsync_student_fp16.npz"):
+        for rel in (here / "weights" / fname, here / fname):
+            if rel.exists():
+                return rel
     raise FileNotFoundError(
-        "Bundled weights 'weights/lipsync_student_fp16.npz' not found. "
+        "Bundled weights ('weights/lipsync_student_*.npz') not found. "
         "Install the official release ZIP or set LIPSYNC_2D_NPZ."
     )
 

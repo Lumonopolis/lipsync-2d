@@ -1,9 +1,9 @@
 # lipsync-2d-web
 
-Real-time 2D lip-sync inference (`onnxruntime-web` WASM/WebGPU), adaptive BGM/noise suppression, interactive cue-timeline editing helpers, and 10 export formats (After Effects, Moho, Spine, Unity, Godot, Blender, Live2D, and Rhubarb JSON/TSV/XML; the Browser Studio adds PNG sequence `.zip`).
+Real-time 2D lip-sync in the browser for 7-language speech and Vocaloid or anime singing. It ships a `27 KB` (`26.5 KiB`) zero-dependency SIMD128 WebAssembly kernel (`lipsync2d_simd.wasm`) that runs `1.85 MiB` `Q4_g64` `.ls2d` weights at `0.38–0.47 ms` per 20 ms frame (`42–53×` real-time), with an optional `onnxruntime-web` fallback for older browsers. The package also bundles adaptive BGM and noise suppression, vocal-synth score parsers (`.ustx`, `.svp`, `.ust`, `.vsqx`, `.lab`), direct 5-vowel anime decoding (`ん あ い う え お`), interactive cue editing helpers, and 12 production exporters.
 
-- **Live Browser Studio (HF Space):** https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio
-- **ONNX Weights (Apache-2.0):** https://huggingface.co/Lumonopolis/lipsync-2d
+- **Live Browser Studio:** https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio
+- **Weights (Apache-2.0):** https://huggingface.co/Lumonopolis/lipsync-2d
 - **Repository & Benchmarks:** https://github.com/Lumonopolis/lipsync-2d
 
 ## Install
@@ -12,35 +12,41 @@ Real-time 2D lip-sync inference (`onnxruntime-web` WASM/WebGPU), adaptive BGM/no
 npm install lipsync-2d-web
 ```
 
-Serve the matching `onnxruntime-web` `.mjs` and `.wasm` runtime files at `wasmPaths` (for example `/ort/`; see [`web/scripts/copy-ort-wasm.mjs`](../../web/scripts/copy-ort-wasm.mjs) for the Studio copy step). The offline and streaming FP16 ONNX models are separate downloads.
+## Fast path: 27 KB SIMD128 WASM + 1.85 MiB `.ls2d` weights
 
-## Usage
+Copy `node_modules/lipsync-2d-web/wasm/lipsync2d_simd.wasm` into your static assets (for example `/wasm/lipsync2d_simd.wasm`) and load the compact `v0.5` `.ls2d` archive directly. You don't need to serve the 29 MB `onnxruntime-web` WASM bundle when using `.ls2d`.
 
 ```ts
 import {
   LipSyncEngine,
-  moveCueBoundary,
-  setCueShape,
+  parseScoreText,
   toAfterEffectsJsx,
-  toMohoDat,
-  toRhubarbJson,
-  toSpineJson,
-  toUnityAnim,
+  toLive2DMotion3Json,
+  toPsdToolkitLab,
 } from "lipsync-2d-web";
 
+const engine = new LipSyncEngine({ simdWasmUrl: "/wasm/lipsync2d_simd.wasm" });
+await engine.loadSimdModel(
+  "https://huggingface.co/Lumonopolis/lipsync-2d/resolve/main/lipsync_student_q4.ls2d",
+);
+
+const result = await engine.analyzeAudio(audioBuffer, audioBuffer.sampleRate, { denoise: "auto" });
+const live2dMotion = toLive2DMotion3Json(result.frames, result.rhubarbCues, 30, true, true);
+const aviutlLab = toPsdToolkitLab(result.rhubarbCues, true);
+const aeJsx = toAfterEffectsJsx(result.rhubarbCues, 24);
+
+// Or convert an OpenUtau / SynthV / UTAU / VOCALOID score directly with zero audio inference
+const score = parseScoreText(ustxText, "vocal.ustx");
+```
+
+## Optional ONNX Runtime Web fallback
+
+If you need WebGPU or prefer standard `.onnx` weights, serve the matching `onnxruntime-web` runtime files at `wasmPaths` (see [`web/scripts/copy-ort-wasm.mjs`](../../web/scripts/copy-ort-wasm.mjs)) and pass `.onnx` URLs to `engine.loadModel(...)`.
+
+```ts
 const engine = new LipSyncEngine({ wasmPaths: "/ort/" });
 await engine.loadModel(
   "https://huggingface.co/Lumonopolis/lipsync-2d/resolve/main/onnx/lipsync_student_offline_fp16.onnx",
   "https://huggingface.co/Lumonopolis/lipsync-2d/resolve/main/onnx/lipsync_student_streaming_fp16.onnx",
 );
-
-const result = await engine.analyzeAudio(audioBuffer, audioBuffer.sampleRate, { denoise: "auto" });
-const edited = moveCueBoundary(setCueShape(result.rhubarbCues, 2, "A"), 3, 0.5, 24);
-const aeJsx = toAfterEffectsJsx(edited, 24);
-const mohoDat = toMohoDat(edited, 24);
-const spineJson = toSpineJson(edited, "dialogue");
-const unityAnim = toUnityAnim(edited, result.frames, 24, "dialogue");
-const rhubarbJson = toRhubarbJson(edited, result.duration, "voice.wav");
 ```
-
-The offline FP16 model is `6.55 MiB`. The separate streaming FP16 model processes a `20 ms` frame in about `1.5 ms` in browser WASM across 7 languages (`en, es, fr, de, zh, ko, ja`), matching the Python `lipsync-2d` package.

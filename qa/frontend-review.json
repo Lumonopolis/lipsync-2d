@@ -17,7 +17,7 @@
           "action": "Open EN with local models",
           "assertions": [
             "Offline, streaming and WASM resources loaded",
-            "34 cues",
+            "35 cues",
             "Controls visible without horizontal scrolling"
           ],
           "status": "pass"
@@ -27,7 +27,7 @@
           "assertions": [
             "One frame at 24 fps",
             "Three columns with 20, 50 and 40 rows",
-            "All 34 cue letters at every rate"
+            "All 35 cue letters at every rate"
           ],
           "status": "pass"
         },
@@ -41,10 +41,10 @@
           "status": "pass"
         },
         {
-          "action": "Select cue 2, swap B to G, drag boundary 3, scrub, split, merge, undo and redo",
+          "action": "Select cue 2, swap to G, drag boundary 3, scrub, split, merge, undo and redo",
           "assertions": [
             "Contiguous boundary",
-            "34 to 35 to 34 cues",
+            "35 to 36 to 35 cues",
             "Redo preserves edit"
           ],
           "status": "pass",
@@ -171,7 +171,7 @@
           "action": "Open EN with local models",
           "assertions": [
             "Offline, streaming and WASM resources loaded",
-            "34 cues",
+            "35 cues",
             "Controls visible without horizontal scrolling"
           ],
           "status": "pass"
@@ -181,7 +181,7 @@
           "assertions": [
             "One frame at 24 fps",
             "Three columns with 20, 50 and 40 rows",
-            "All 34 cue letters at every rate"
+            "All 35 cue letters at every rate"
           ],
           "status": "pass"
         },
@@ -195,10 +195,10 @@
           "status": "pass"
         },
         {
-          "action": "Select cue 2, swap B to G, drag boundary 3, scrub, split, merge, undo and redo",
+          "action": "Select cue 2, swap to G, drag boundary 3, scrub, split, merge, undo and redo",
           "assertions": [
             "Contiguous boundary",
-            "34 to 35 to 34 cues",
+            "35 to 36 to 35 cues",
             "Redo preserves edit"
           ],
           "status": "pass",
@@ -314,121 +314,121 @@
   "exports": {
     "png-zip": {
       "file": "hello_studio_24fps_png.zip",
-      "bytes": 1914449,
-      "sha256": "c20b8bb4230ef7703d2b793c44284446fab3a30766a87f8c56d196a5d00af2dd",
+      "bytes": 1919273,
+      "sha256": "d8fcc4b0b362445968164e9108840657e37366c8770bd03f00a647a7aacbc180",
       "frames": 99,
       "rgba_transparent": true
     },
     "ae": {
       "file": "hello_studio_ae.jsx",
-      "bytes": 2806,
-      "sha256": "f862f2cfb9a8150ea9b845cdc2538f495690268e13a65af9adba0562a9f9a2b0"
+      "bytes": 2846,
+      "sha256": "d694c34ebfab2db01e5947d4b3ee29d4d76658883d7ea3ad49bbd6171ed80375"
     },
     "moho": {
       "file": "hello_studio.dat",
       "bytes": 181,
-      "sha256": "8569d1801ca5b715885252f3c511a952c7b72d76073769034598c2604688fc81"
+      "sha256": "a728a7034f0ac1d7f83284c703dde873b11d439435215d587080daa6237d9e1f"
     },
     "spine": {
       "file": "hello_studio_spine.json",
-      "bytes": 4415,
-      "sha256": "66e9debc4ab81da28a2e4c9805a084c8947a66f39d780fa4418902256dca3564"
+      "bytes": 4511,
+      "sha256": "99fbc882cb9a1638780c5da0e2ca53a348bdb41cce6ddb2faf009587a07f7a6e"
     },
     "unity": {
       "file": "hello_studio.anim",
-      "bytes": 129902,
-      "sha256": "bb9f6985931bb8a549c75980ca083ffbe8e6b08a1fb527cc0305ae76cd27285a"
+      "bytes": 130126,
+      "sha256": "c8f92fae88695d612f946b82a19662ce64ca5624969737cbed5ee8753804b358"
     },
     "godot": {
       "file": "hello_studio.tres",
-      "bytes": 859,
-      "sha256": "0ab9330ed9ac3553a6c45a5528a0fe3467b1075b5b0d6d50a2761327ef922692"
+      "bytes": 878,
+      "sha256": "d9004109fc418a77da962b4c74b88a85cc3549463b4bae7f1865253c71a9be7a"
     },
     "blender": {
       "file": "hello_studio_blender.py",
-      "bytes": 1876,
-      "sha256": "2bd4e682a671b76ef7ad9bec1f31d7b9ed78e813ed88b68e41510bcf0345e120"
+      "bytes": 1894,
+      "sha256": "9048036f7230bdd1d9c663a02997c60cdc39b1c07c74df963ba9fb20339fe0c5"
     },
     "motion3": {
       "file": "hello_studio.motion3.json",
-      "bytes": 19538,
-      "sha256": "749f7355aa2d20d9ef5659e8b867505d58cd4fbb099532c2bab16d7f32387b1a"
+      "bytes": 18186,
+      "sha256": "ae64a1ad6b941ee5924d3386fb0adf73f8410c12854686ac4820bb6a70f54cb4"
     },
     "lab": {
       "file": "hello_studio.lab",
-      "bytes": 591,
-      "sha256": "cb269f75f8d36913de7e8e67c355327856de8fa0fac40803082fb11bbbfa7ef5"
+      "bytes": 611,
+      "sha256": "b85d5f1ca51680d1932f1aba60a245a5e21d1c37ef9e0bfcf3b915ac7d45651f"
     },
     "json": {
       "file": "hello_studio.json",
-      "bytes": 2527,
-      "sha256": "52cffc2b5f574bdb2f215849695546f48daeecdce189fb13faad29a99ae797be"
+      "bytes": 2609,
+      "sha256": "c8225075443bb623412eb57b8e9698e9918dbe4dac1b8469154db504651ca9e0"
     },
     "tsv": {
       "file": "hello_studio.tsv",
-      "bytes": 238,
-      "sha256": "7861902b2723fac43a57c12a64c36223d44ca587522ecee2173d93ad8f5d08c9"
+      "bytes": 245,
+      "sha256": "08b9addf4c83ecda95e2c3420998612e3c5a6100ba52d8072ef6ffce19316f2b"
     },
     "xml": {
       "file": "hello_studio.xml",
-      "bytes": 1936,
-      "sha256": "04b91b538ca1443707128becd99b828ea425501e2cf09db0751769a48314c306"
+      "bytes": 1987,
+      "sha256": "4dff0108adbad4708c946166e1806df54466787ac7b7ef7a19d18e2e1ab93386"
     }
   },
   "inference": {
     "en": {
       "file": "hello_studio.wav",
-      "cues": 34,
+      "cues": 35,
       "mode": "auto",
-      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
+      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
     },
     "sing": {
       "file": "sing_ja_demo.wav",
-      "cues": 24,
+      "cues": 15,
       "mode": "auto",
-      "sha256": "4bfe5223301dbbe20640b2b51c1ba6b9f2a20019c7c67bfc6235d789e9080a8f"
+      "sha256": "ede9f7a6aa6a22ddd68282c1be5935b9459795f10dc32f3ecd303051f89a92d6"
     },
     "en-post-score": {
       "file": "hello_studio.wav",
-      "cues": 34,
+      "cues": 35,
       "mode": "auto",
-      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
+      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
     },
     "en-on": {
       "file": "hello_studio.wav",
-      "cues": 38,
+      "cues": 36,
       "mode": "on",
-      "sha256": "cde0e66aae0a14c30d131024b9373f89afaf507e59d04b2e92b6f918d7546f1b"
+      "sha256": "4d0548da44dab1870a8737964cce6e0b78d91d6a8293c89166d7b4afcd73a5f9"
     },
     "en-off": {
       "file": "hello_studio.wav",
-      "cues": 34,
+      "cues": 35,
       "mode": "off",
-      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
+      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
     },
     "en-auto": {
       "file": "hello_studio.wav",
-      "cues": 34,
+      "cues": 35,
       "mode": "auto",
-      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
+      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
     },
     "ja": {
       "file": "ja_demo.wav",
       "cues": 35,
       "mode": "auto",
-      "sha256": "67aea7575d73ba3b96211ef9f1362beb14dc36187fd7a7d0de9900ccbede9ee5"
+      "sha256": "6d5b17ae32921fbac4c751b7c1af14c0c2f65d8633707ca29de29af3c086bdc3"
     },
     "es": {
       "file": "es_demo.wav",
       "cues": 39,
       "mode": "auto",
-      "sha256": "79d26ed27c82f59d04759d2789e5b37770993ccf2e2769468a9b68fa4e794ac3"
+      "sha256": "c1f675b737714ee07b2c125dfc50ca3a9950b236f76b7cdbb825af2790bb209c"
     },
     "sweep": {
       "file": "phoneme_sweep.wav",
-      "cues": 9,
+      "cues": 7,
       "mode": "auto",
-      "sha256": "6e5cad61eb45b7880856a52bba04585073d7e733399b57fe9105bee1738ca8c5"
+      "sha256": "a4529b97e14dc7da2110a974f42ea99317c8f7db2a4e0ed4123a7569f3c9f022"
     }
   },
   "desktop": {
@@ -685,16 +685,16 @@
           44
         ],
         "shape-X": [
-          85,
-          106
+          83,
+          105
         ],
         "shape-A": [
           82,
           104
         ],
         "shape-B": [
-          83,
-          105
+          85,
+          106
         ],
         "shape-C": [
           82,
@@ -1153,16 +1153,16 @@
           44
         ],
         "shape-X": [
-          68,
-          84
+          66,
+          82
         ],
         "shape-A": [
           65,
           82
         ],
         "shape-B": [
-          66,
-          82
+          68,
+          84
         ],
         "shape-C": [
           65,

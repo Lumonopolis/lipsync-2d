@@ -91,7 +91,7 @@
 #chart.anime {
   grid-template-columns: repeat(6, 82px);
   justify-content: center;
-  gap: 18px;
+  gap: 36px;
 }
 #chart .letter.kana { font: 700 22px sans-serif; }
 #chart button {

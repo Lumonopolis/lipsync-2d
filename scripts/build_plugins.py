@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Build self-contained universal (<7 MB) Blender 4.3-5.2+ and Krita 5.x plugin ZIPs.
+"""Build self-contained universal (<2 MB Q4_g64 default) Blender 4.3-5.2+ and Krita 5.x plugin ZIPs.
 
 Copies the pure-NumPy core modules verbatim from python/lipsync_2d/ and bundles
-canonical FP16 CausalConvNeXt weights (.npz) so neither Blender nor Krita requires
-pip, onnxruntime, scipy, torch, or network downloads.
+CausalConvNeXt weights (.npz; Q4_g64 default ~1.8 MB, or Q8_g64 / FP16) so neither
+Blender nor Krita requires pip, onnxruntime, scipy, torch, or network downloads.
 """
 
 from __future__ import annotations
@@ -33,12 +33,13 @@ def _resolve_or_build_npz(
     cache_dir: Path,
     quant: str = "fp16",
 ) -> Path:
+    out_name = f"lipsync_student_{quant}.npz"
     if weights_arg is not None:
         if not weights_arg.exists():
             raise FileNotFoundError(f"Weights file not found: {weights_arg}")
         if weights_arg.suffix.lower() == ".npz":
             return weights_arg
-        out_npz = cache_dir / "lipsync_student_fp16.npz"
+        out_npz = cache_dir / out_name
         return export_npz_weights(weights_arg, out_npz, dtype="float16", quant=quant, compressed=False)
 
     env_npz = os.environ.get("LIPSYNC_2D_NPZ")
@@ -49,7 +50,7 @@ def _resolve_or_build_npz(
     hf_root = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{repo_id.replace('/', '--')}" / "snapshots"
     if hf_root.is_dir():
         for cand in sorted(hf_root.glob("*/onnx/lipsync_student_offline_fp16.onnx")):
-            out_npz = cache_dir / "lipsync_student_fp16.npz"
+            out_npz = cache_dir / out_name
             return export_npz_weights(cand, out_npz, dtype="float16", quant=quant, compressed=False)
 
     from huggingface_hub import hf_hub_download
@@ -61,7 +62,7 @@ def _resolve_or_build_npz(
             repo_type="model",
         )
     )
-    out_npz = cache_dir / "lipsync_student_fp16.npz"
+    out_npz = cache_dir / out_name
     return export_npz_weights(onnx_path, out_npz, dtype="float16", quant=quant, compressed=False)
 
 
@@ -101,6 +102,17 @@ def _find_blender_binary(explicit: str | None) -> str | None:
     return None
 
 
+def _bundled_weight_filename(npz_path: Path) -> str:
+    """Return canonical bundled weight name matching the archive's actual quantization."""
+    with zipfile.ZipFile(npz_path, "r") as zf:
+        names = zf.namelist()
+    if any("__q4.npy" in n for n in names):
+        return "lipsync_student_q4.npz"
+    if any("__q8.npy" in n for n in names):
+        return "lipsync_student_q8.npz"
+    return "lipsync_student_fp16.npz"
+
+
 def build_blender_zip(
     npz_path: Path,
     out_dir: Path,
@@ -121,7 +133,7 @@ def build_blender_zip(
         )
         _copy_core_package(stage / "core")
         (stage / "weights").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(npz_path, stage / "weights" / "lipsync_student_fp16.npz")
+        shutil.copy2(npz_path, stage / "weights" / _bundled_weight_filename(npz_path))
 
         blender = _find_blender_binary(blender_bin)
         if blender:
@@ -149,6 +161,7 @@ def build_blender_zip(
                     for info in zin.infolist():
                         zout.writestr(info.filename, zin.read(info.filename))
                 shutil.move(str(repacked), str(out_zip))
+                os.chmod(out_zip, 0o644)
             finally:
                 if repacked.exists():
                     repacked.unlink()
@@ -222,7 +235,7 @@ def build_krita_zip(
         pkg_dir = stage / "krita_lipsync_2d"
         _copy_core_package(pkg_dir / "core")
         (pkg_dir / "weights").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(npz_path, pkg_dir / "weights" / "lipsync_student_fp16.npz")
+        shutil.copy2(npz_path, pkg_dir / "weights" / _bundled_weight_filename(npz_path))
 
         native_dir = pkg_dir / "native"
         native_dir.mkdir(parents=True, exist_ok=True)
@@ -243,7 +256,7 @@ def build_krita_zip(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build universal Blender and Krita LipSync 2D plugin ZIPs.")
     parser.add_argument("--weights", type=Path, default=None, help="Path to .npz, .onnx, or .pt weights")
-    parser.add_argument("--quant", choices=("fp16", "q8", "q4"), default="fp16", help="Bundled weight precision (fp16 ~6.4 MB, q8 ~3.4 MB, q4 ~2.0 MB)")
+    parser.add_argument("--quant", choices=("fp16", "q8", "q4"), default="q4", help="Bundled weight precision (q4 ~1.8 MB default, q8 ~3.4 MB, fp16 ~6.4 MB)")
     parser.add_argument("--repo-id", type=str, default="Lumonopolis/lipsync-2d")
     parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "dist")
     parser.add_argument("--version", type=str, default=VERSION)

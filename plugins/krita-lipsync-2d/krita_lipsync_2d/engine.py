@@ -146,11 +146,12 @@ def resolve_weights_path(explicit: str | Path | None = None) -> Path:
     if env_p and Path(env_p).exists():
         return Path(env_p)
     here = Path(__file__).resolve().parent
-    for cand in (here / "weights" / "lipsync_student_fp16.npz", here / "lipsync_student_fp16.npz"):
-        if cand.exists():
-            return cand
+    for fname in ("lipsync_student_q4.npz", "lipsync_student_q8.npz", "lipsync_student_fp16.npz"):
+        for cand in (here / "weights" / fname, here / fname):
+            if cand.exists():
+                return cand
     raise FileNotFoundError(
-        "Bundled weights 'weights/lipsync_student_fp16.npz' not found. "
+        "Bundled weights ('weights/lipsync_student_*.npz') not found. "
         "Install the official Krita plugin ZIP or set LIPSYNC_2D_NPZ."
     )
 

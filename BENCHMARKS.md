@@ -1,49 +1,84 @@
 # lipsync-2d Benchmarks, Architecture & Verification
 
-Full evaluation reports, architecture specs, noisy/BGM robustness benchmarks, latency/parity measurements, and DCC import verification for `lipsync-2d`.
+This document collects the full `lipsync-2d v0.5.0` evaluation tables, singing and rival head-to-head results, quantization checks, noisy/BGM benchmarks, latency and cross-runtime parity measurements, and headless DCC checks.
 
-## 1. Head-to-Head on Human-Annotated TIMIT Phonemes (Zero Teacher Overlap)
+## 1. Singing & Anime 5-Vowel Head-to-Head (`v0.5.0` vs `v0.4.0` vs `tsubaki39/pyoko`)
 
-Evaluated zero-shot across `90` distinct balanced speakers (`45` Male / `45` Female, 1 utterance per speaker, covering every female speaker in the official TIMIT test split `kylelovesllms/timit_asr`, human hand-annotated 61-phone timestamps mapped to the 9 Rhubarb shapes `X, A–H`), comparing `lipsync-2d` (`6.55 MB` FP16 ONNX) directly against **Official Rhubarb Lip Sync `v1.14.0`** (`-r phonetic --extendedShapes GHX`, see [eval/bench_timit_rhubarb.py](eval/bench_timit_rhubarb.py) and [eval/results_timit_rhubarb.json](eval/results_timit_rhubarb.json)):
+Speech-trained lip-sync models routinely snap to closed silence during sustained vocal notes. `v0.5.0` fine-tunes on CC-BY-4.0 singing corpora (`wik-wav/lem-singing-corpus`, credit `wik_wav`, and `VocalSet 1.1`, Zenodo `1442513`) and adds direct 15-viseme → 6-class anime vowel decoding (`N/ん, a/あ, i/い, u/う, e/え, o/お`) without consonant-to-vowel collapse (see [eval/results_v05_singing_and_rivals.json](eval/results_v05_singing_and_rivals.json)).
 
-| Metric (Human-Annotated TIMIT Test, 90 distinct speakers) | `lipsync-2d` (Raw / Viterbi) | Official `Rhubarb v1.14.0` | Delta (Raw / Viterbi) |
+### Held-out singing corpora (`v0.4.0` vs `v0.5.0`, `R9` and `R9→anime6`)
+
+| Singing Split | `lipsync-2d v0.4.0` (`R9` / `R9→A6` / Open %) | `lipsync-2d v0.5.0` (`R9` / `R9→A6` / Open %) | Delta (`R9` / `R9→A6`) |
 | --- | ---: | ---: | ---: |
-| **9-Rhubarb Macro-F1** ↑ | **0.615 / 0.616** | 0.432 | **+18.3 / +18.4 pts (1.42×)** |
-| **9-Rhubarb Weighted-F1** ↑ | **0.666 / 0.663** | 0.493 | **+17.3 / +17.0 pts** |
-| **Bilabial `A` (`p, b, m`) F1** ↑ | **0.557 / 0.555** | 0.323 | **+23.4 / +23.2 pts (1.73×)** |
-| **Labiodental `G` (`f, v`) F1** ↑ | 0.565 / 0.568 | **0.583** | -1.8 / -1.5 pts |
-| **Lateral `H` (`l`) F1** ↑ | **0.589 / 0.615** | 0.283 | **+30.6 / +33.2 pts (2.08×)** |
-| **Boundary Onset MAE** ↓ | **19.07 ms / 25.22 ms** | 44.55 ms | **-57.2% / -43.4%** |
-| **Silence FP (Jaw-Flap)** ↓ | **5.36% / 5.70%** | 32.53% | **-83.5% / -82.5%** |
-| **Female / Male Macro-F1 (0 st)** ↑ | **0.611 (F) / 0.619 (M)** | 0.427 (F) / 0.438 (M) | **+18.5 pts (F) / +18.1 pts (M)** |
-| **High-Pitch `+4` Semitones Macro-F1 (rel. drop)** ↑ | **0.496 (`-19.36%`)** | 0.344 (`-20.40%`) | **+15.2 pts** |
-| **High-Pitch `+4` Semitones Female Macro-F1** ↑ | **0.466** | 0.277 | **+18.9 pts (1.68×)** |
+| **`lem-singing-corpus` Official Val** (`24` EN+JA takes, `4,759` frames) | `0.315 / 0.318` (`61.8%` open, `40.1%` sil) | **`0.857 / 0.874` (`98.4%` open, `7.3%` sil vs `6.8%` GT)** | **+54.1 / +55.6 pts** |
+| **`lem-singing-corpus` Key-Disjoint Test** (`200` takes: 100 EN + 100 JA, `39,654` frames) | `0.325 / 0.366` (`63.8%` open, `39.8%` sil) | **`0.848 / 0.892` (`96.7%` open, `8.6%` sil vs `8.6%` GT)** | **+52.3 / +52.6 pts** |
+| **`VocalSet 1.1` Unseen 4 Singers** (`female8/9, male10/11`, `635` clips, `225,069` frames) | `0.236 / 0.234` (`43.4%` open, `60.5%` sil) | **`0.901 / 0.901` (`99.6%` open, `11.7%` sil vs `12.3%` GT)** | **+66.6 / +66.7 pts** |
 
-## 2. Speaker-Disjoint 7-Language Official Test Set (3,600 Utterances)
+### Direct 6-class anime vowel comparison vs `tsubaki39/pyoko` (`TonePrism v1`, `1.57 MiB` GGUF)
 
-Trained exclusively on `27,427` strictly `train`-split utterances from 100% commercially permissive corpora (LibriSpeech `train-clean-100` CC-BY-4.0, Google FLEURS 7 languages CC-BY-4.0, Mozilla Common Voice 19 `ja/fr/de/es/zh-CN` CC0-1.0, Zeroth-Korean CC-BY-4.0) and evaluated on `3,600` strictly speaker-disjoint official test utterances (`1,500` LibriSpeech `test-clean` + `2,100` Google FLEURS `test`, aligned via `facebook/wav2vec2-xlsr-53-espeak-cv-ft`, see [eval/results.json](eval/results.json)):
+Evaluated identically across all vowel and silence/bilabial closure frames (`N, a, i, u, e, o`; `pyoko` decoded via `pyoko-web` at 50 Hz aligned centers; `lipsync-2d` decoded via `viseme15_probs_to_anime6`; TIMIT evaluated on the first 90 unique speakers in the test split):
 
-| Metric | `lipsync-2d` (3.41M Pure ConvNeXt-TCN) | uLipSync-style MFCC Baseline | Delta |
+| Benchmark (All-6 F1 / Vowel-5 F1 / Closure %) | `pyoko` (`TonePrism v1`) | `lipsync-2d v0.4` | `lipsync-2d v0.5` (FP16) | `lipsync-2d v0.5` (`Q4_g64`, `1.85 MiB`) |
+| --- | ---: | ---: | ---: | ---: |
+| **`lem-singing-corpus` Val — All (`3,817` frames)** | `0.496 / 0.403` (`93.1%`) | `0.350 / 0.334` (`98.9%`) | **`0.922 / 0.908` (`97.8%`)** | **`0.933 / 0.921` (`98.1%`)** |
+| **`lem-singing-corpus` Val — JA (`2,103` frames)** | `0.663 / 0.471` (`93.1%`) | `0.282 / 0.154` (`100.0%`) | **`0.980 / 0.981` (`97.5%`)** | **`0.985 / 0.990` (`97.5%`)** |
+| **`lem-singing-corpus` Val — EN (`1,714` frames)** | `0.498 / 0.400` (`93.0%`) | `0.432 / 0.434` (`97.2%`) | **`0.925 / 0.912` (`98.1%`)** | **`0.930 / 0.917` (`99.1%`)** |
+| **TIMIT Speech `0 st` (`90` spk, `8,505` frames)** | `0.663 / 0.655` (`82.3%`) | `0.704 / 0.671` (`93.8%`) | **`0.714 / 0.680` (`94.6%`)** | **`0.714 / 0.681` (`94.5%`)** |
+| **TIMIT Speech `+4 st` (`90` spk, `8,505` frames)** | `0.605 / 0.587` (`79.0%`) | `0.610 / 0.572` (`92.1%`) | **`0.625 / 0.586` (`93.3%`)** | **`0.625 / 0.585` (`93.3%`)** |
+
+## 2. Human-Annotated TIMIT Phonemes (Zero Teacher Overlap vs `Rhubarb v1.14.0`)
+
+Evaluated zero-shot across `90` distinct balanced speakers (`45` Male / `45` Female, 1 utterance per speaker from `kylelovesllms/timit_asr` official `test` split, hand-annotated 61-phone timestamps mapped to the 9 Rhubarb shapes `X, A–H`), comparing `lipsync-2d v0.5.0` (`6.55 MiB` FP16 ONNX) against `v0.4.0` and **Official Rhubarb Lip Sync `v1.14.0`** (`-r phonetic --extendedShapes GHX`, see [eval/bench_timit_rhubarb.py](eval/bench_timit_rhubarb.py) and [eval/results_timit_rhubarb.json](eval/results_timit_rhubarb.json)):
+
+| Metric (Human-Annotated TIMIT Test, 45M/45F speakers) | `lipsync-2d v0.5` (Raw / Viterbi) | `lipsync-2d v0.4` (Raw / Viterbi) | Official `Rhubarb v1.14.0` | `v0.5` vs Rhubarb |
+| --- | ---: | ---: | ---: | ---: |
+| **9-Rhubarb Macro-F1** ↑ | **0.619 / 0.618** | 0.615 / 0.616 | 0.432 | **+18.7 / +18.6 pts (1.43×)** |
+| **9-Rhubarb Weighted-F1** ↑ | **0.670 / 0.667** | 0.666 / 0.663 | 0.493 | **+17.8 / +17.4 pts** |
+| **Bilabial `A` (`p, b, m`) F1** ↑ | **0.576 / 0.565** | 0.557 / 0.555 | 0.323 | **+25.3 / +24.2 pts (1.78×)** |
+| **Labiodental `G` (`f, v`) F1** ↑ | **0.596 / 0.607** | 0.565 / 0.568 | 0.583 | **+1.3 / +2.4 pts** |
+| **Lateral `H` (`l`) F1** ↑ | **0.578 / 0.588** | 0.589 / 0.615 | 0.283 | **+29.5 / +30.5 pts (2.08×)** |
+| **Boundary Onset MAE** ↓ | **18.76 ms / 25.31 ms** | 19.07 ms / 25.22 ms | 44.55 ms | **-57.9% / -43.2%** |
+| **Silence FP (Jaw-Flap)** ↓ | **5.75% / 6.58%** | 5.36% / 5.70% | 32.53% | **-82.3% / -79.8%** |
+| **Female / Male Macro-F1 (0 st, raw)** ↑ | **0.621 (F) / 0.617 (M)** | 0.611 (F) / 0.619 (M) | 0.427 (F) / 0.438 (M) | **+19.4 (F) / +17.9 (M) pts** |
+| **High-Pitch `+4` Semitones Macro-F1 (rel. drop)** ↑ | **0.521 (`-15.89%`) / 0.522 (`-15.50%`)** | 0.496 (`-19.36%`) / 0.490 (`-20.36%`) | 0.344 (`-20.40%`) | **+17.7 / +17.8 pts** |
+| **High-Pitch `+4` Semitones Female Macro-F1 (raw)** ↑ | **0.493** | 0.466 | 0.277 | **+21.5 pts (1.78×)** |
+
+## 3. Speaker-Disjoint 7-Language Speech Test Split (3,600 Utterances)
+
+Evaluated on `3,600` strictly speaker-disjoint official test utterances (`1,500` LibriSpeech `test-clean` + `2,100` Google FLEURS `test`, aligned via `facebook/wav2vec2-xlsr-53-espeak-cv-ft`, see [eval/results.json](eval/results.json)):
+
+| Metric | `lipsync-2d v0.5` | `lipsync-2d v0.4` | uLipSync-style MFCC |
 | --- | ---: | ---: | ---: |
-| **9-Rhubarb Macro-F1** ↑ | **0.736** | 0.271 | **+46.6 pts (2.72×)** |
-| **9-Rhubarb Weighted-F1** ↑ | **0.859** | 0.542 | **+31.7 pts** |
-| **15-Oculus Macro-F1 / Weighted-F1** ↑ | **0.718 / 0.829** | — | — |
-| **Bilabial `A` (`p, b, m`) F1** ↑ | **0.733** | 0.131 | **+60.2 pts (5.60×)** |
-| **Labiodental `G` (`f, v`) F1** ↑ | **0.656** | 0.054 | **+60.2 pts (12.09×)** |
-| **Lateral `H` (`l`) F1** ↑ | **0.685** | 0.064 | **+62.1 pts (10.72×)** |
-| **Boundary Onset MAE** ↓ | **11.49 ms** | 21.63 ms | **-46.9%** |
-| **High-Pitch (`+4` semitones) Relative Drop** ↓ | **4.59%** | — | `<5%` target |
-| **Silence FP (overall / dedicated room-noise)** ↓ | **1.93% / 0.00%** | 8.25% / — | **-76.6%** |
+| **9-Rhubarb Macro-F1** ↑ | **0.731** | 0.736 | 0.271 |
+| **9-Rhubarb Weighted-F1** ↑ | **0.856** | 0.859 | 0.542 |
+| **15-Oculus Macro-F1 / Weighted-F1** ↑ | **0.713 / 0.826** | 0.718 / 0.829 | — |
+| **Bilabial `A` (`p, b, m`) F1** ↑ | **0.728** | 0.733 | 0.131 |
+| **Labiodental `G` (`f, v`) F1** ↑ | **0.648** | 0.656 | 0.054 |
+| **Lateral `H` (`l`) F1** ↑ | **0.680** | 0.685 | 0.064 |
+| **Boundary Onset MAE** ↓ | **11.66 ms** | 11.49 ms | 21.63 ms |
+| **High-Pitch (`+4` semitones) Relative Drop** ↓ | **4.54%** | 4.59% | — |
+| **Dedicated Room-Noise / Silence FP** ↓ | **0.00%** (`2.45%` overall) | 0.00% (`1.93%` overall) | 8.25% overall |
 
-Per-language 9-Rhubarb Macro-F1 (official speaker-disjoint `test` splits):
+Per-language 9-Rhubarb Macro-F1 on the 3,600-utterance speech test split (`v0.5` vs `v0.4`):
 
 | Language | `es` | `en` | `fr` | `de` | `zh` | `ko` | `ja` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Macro-F1** | **0.791** | **0.756** | **0.702** | **0.683** | **0.672** | **0.668** | **0.611** |
+| **`v0.5.0`** | **0.791** | **0.747** | **0.702** | **0.683** | **0.672** | **0.668** | **0.601** |
+| `v0.4.0` | 0.791 | 0.756 | 0.702 | 0.683 | 0.672 | 0.668 | 0.611 |
 
-## 3. Adaptive Noisy & BGM Dialogue Robustness (`--denoise auto | on | off`)
+## 4. Quantization Gate (`FP16` vs `Q8_g64` vs `Q4_g64` on `v0.5.0`)
 
-Calibrated strictly on a disjoint `30`-speaker `dev` split with `pink_hvac`, OpenAIR `flute`, and `tuba` distractors, then evaluated untouched on the strictly disjoint `60`-speaker held-out `test` split with unseen `cafe_ambient`, `drums`, `trumpet`, and `viola` beds (see [eval/bench_noisy_bgm.py](eval/bench_noisy_bgm.py) and [eval/results_noisy_bgm.json](eval/results_noisy_bgm.json)):
+Pointwise matrices (`pw1`, `pw2`) use symmetric group-64 scales (`< 0.005` max regression gate), while stem, depthwise convolutions, layer norms, and output heads stay FP16. Evaluated with `NumpyLipSyncModel` on the matched first-90 unique TIMIT speaker slice from Section 1 (`eval/results_v05_singing_and_rivals.json`; note that Section 2 uses the 45M/45F balanced TIMIT slice under ONNX Runtime):
+
+| Precision | `.ls2d` Size | TIMIT `0 st` R9 Vit (Δ) | TIMIT `0 st` A6 (Δ) | TIMIT `+4 st` R9 Vit (Δ) | TIMIT `+4 st` A6 (Δ) | LEM Val A6 (Δ) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`FP16`** | `6.50 MiB` | `0.6149` (ref) | `0.7140` (ref) | `0.5280` (ref) | `0.6250` (ref) | `0.9216` (ref) |
+| **`Q8_g64`** | `3.43 MiB` | `0.6161` (`+0.0012`) | `0.7142` (`+0.0002`) | `0.5276` (`-0.0004`) | `0.6265` (`+0.0015`) | `0.9219` (`+0.0003`) |
+| **`Q4_g64` (default)** | **`1.85 MiB`** | **`0.6207` (`+0.0058`)** | **`0.7144` (`+0.0004`)** | **`0.5232` (`-0.0048`)** | **`0.6253` (`+0.0003`)** | **`0.9327` (`+0.0111`)** |
+
+## 5. Adaptive Noisy & BGM Dialogue Robustness (`--denoise auto | on | off`)
+
+Measured on the unchanged robust Mel frontend and noise-aware Viterbi decoder (`v0.4.0` weights, [eval/bench_noisy_bgm.py](eval/bench_noisy_bgm.py) and [eval/results_noisy_bgm.json](eval/results_noisy_bgm.json)), calibrated on a disjoint 30-speaker `dev` split (`pink_hvac`, OpenAIR `flute`, `tuba`) and evaluated untouched on a disjoint 60-speaker held-out `test` split (`cafe_ambient`, `drums`, `trumpet`, `viola`):
 
 | Split / Condition | `off` (F1 / Sil-FP) | `auto` (F1 / Sil-FP) | `on` (F1 / Sil-FP) | Notes |
 | --- | ---: | ---: | ---: | --- |
@@ -51,48 +86,43 @@ Calibrated strictly on a disjoint `30`-speaker `dev` split with `pink_hvac`, Ope
 | **Dev (30 spk) · `+10 dB`** | `0.5111` / `25.5%` | **`0.5156` / `19.3%`** | `0.5145` / **`11.1%`** | `-24%` to `-56%` jaw-flap FP |
 | **Dev (30 spk) · `+5 dB`** | `0.4713` / `29.4%` | **`0.4801` / `17.5%`** | **`0.4835` / `14.1%`** | MAE `42.8 → 41.5 / 41.1 ms` |
 | **Dev (30 spk) · `0 dB`** | `0.4276` / `33.3%` | `0.4274` / **`19.2%`** | `0.4256` / **`16.3%`** | `-42%` to `-51%` jaw-flap FP |
-| **Dev Pure BGM FP** | `49.3%` | **`26.7%`** | **`24.7%`** | `pink_hvac 14.7→2.7%`, `flute 39.3→10.0%`, `tuba 94.0→67.3%` (`auto`) / `61.3%` (`on`) |
+| **Dev Pure BGM FP** | `49.3%` | **`26.7%`** | **`24.7%`** | `pink_hvac 14.7→2.7%`, `flute 39.3→10.0%`, `tuba 94.0→67.3%` / `61.3%` |
 | **Held-Out Test (60 spk) · Clean** | `0.6331` / `6.0%` | **`0.6331` / `6.0%`** | `0.6181` / `5.6%` | Zero regression on clean speech |
 | **Held-Out Test · `+10 dB`** | `0.5203` / `26.3%` | **`0.5203` / `23.1%`** | `0.5181` / **`17.5%`** | `-12%` (`auto`) / `-33%` (`on`) Sil-FP |
 | **Held-Out Test · `+5 dB`** | `0.4814` / `30.0%` | `0.4793` / **`24.4%`** | `0.4665` / **`21.0%`** | MAE `42.6 → 40.9 / 40.4 ms` |
 | **Held-Out Test · `0 dB`** | `0.4255` / `30.9%` | **`0.4309` / `25.6%`** | `0.4243` / **`22.7%`** | `+0.54 pts` F1, `-17%` / `-26%` Sil-FP |
-| **Held-Out Pure BGM FP** | `29.8%` | `30.2%` | **`23.5%`** | `on` only: `drums 4.7→0.0%`, `trumpet 26.0→18.0%`, `viola 88.7→74.7%` (`auto` unchanged; `cafe 0.0→1.3%`) |
+| **Held-Out Pure BGM FP** | `29.8%` | `30.2%` | **`23.5%`** | `on` only: `drums 4.7→0.0%`, `trumpet 26.0→18.0%`, `viola 88.7→74.7%` |
 
-Clean studio LibriSpeech male English (`30.3–47.0 dB` SNR), Japanese (`30.6 dB`), and Spanish (`29.6 dB`) samples all evaluate `denoise_strength = 0.000` in `auto` mode (100% identical cues to `off`). Honest limit: pitched bowed strings (`viola`) overlapping 250–3600 Hz human formants remain difficult for zero-ML spectral filters compared to stationary noise, percussion, flute, or sub-bass beds.
+## 6. Runtime Footprint, Latency & Cross-Runtime Parity (`v0.5.0`)
 
-## 4. ONNX Footprint, Latency & Python ↔ TypeScript Parity
+| Runtime / Artifact | Payload Size | Latency (ms / 20 ms frame) | Parity Check |
+| --- | ---: | ---: | --- |
+| **Browser SIMD128 WASM (`lipsync2d_simd.wasm` + `Q4_g64` `.ls2d`)** | **`27 KB` (`26.5 KiB`) + `1.85 MiB`** | **`0.38–0.47 ms`** (`42–53×` RT desktop & 3× DPR mobile) | `100.0%` cue match vs Python NumPy `Q4_g64` |
+| **`onnx/lipsync_student_offline_fp32.onnx`** | `13.05 MiB` | `0.100 ms` (ORT CPU) | Py↔TS `9.54e-6` r9 / `1.03e-5` v15 / `100.0%` argmax |
+| **`onnx/lipsync_student_streaming_fp32.onnx`** | `13.03 MiB` | `1.579 ms` (ORT CPU) | Py↔TS `9.06e-6` r9 / `100.0%` argmax |
+| **`onnx/lipsync_student_offline_fp16.onnx`** | `6.55 MiB` | `0.107 ms` (ORT CPU) | Py↔TS `4.14e-3` FP16 ULP / `100.0%` argmax |
+| **`onnx/lipsync_student_streaming_fp16.onnx`** | `6.54 MiB` | `1.870 ms` (ORT CPU) | Py↔TS `6.44e-3` FP16 ULP / `100.0%` argmax |
+| **`onnx/lipsync_student_offline_int8.onnx`** | `3.57 MiB` | `0.086 ms` (ORT CPU) | — |
+| **Blender Extension ZIP (`blender-lipsync-2d-v0.5.0.zip`)** | **`1.79 MB` (`1.70 MiB`)** | `~0.14 s` / 10 s audio (Pure NumPy) | Exact `NumpyLipSyncModel` `Q4_g64` |
+| **Krita Docker ZIP (`krita-lipsync-2d-v0.5.0.zip`)** | **`1.80 MB` (`1.72 MiB`, macOS build)** | `~0.05 s` (macOS Accelerate) / `~0.30 s` (portable C11) / 10 s | `100.0%` exact cue match vs NumPy across EN/JA/ES/SING (`34/34`, `35/35`, `39/39`, `15/15`) |
 
-| Variant | Size | CPU Latency (ms / 20 ms frame) | Py ↔ TS Argmax Match (Max Logit Diff) |
-| --- | ---: | ---: | ---: |
-| `offline_fp32` | 13.05 MB | 0.164 ms | 100.0% (`6.91e-6`) |
-| `streaming_fp32` | 13.03 MB | 2.318 ms | 100.0% (`6.68e-6`) |
-| **`offline_fp16`** | **6.55 MB** | **0.121 ms** | **100.0%** (`5.13e-3` FP16 ULP) |
-| **`streaming_fp16`** | **6.54 MB** | **1.851 ms** | **100.0%** (`7.03e-3` FP16 ULP) |
-| `offline_int8` | 3.57 MB | 0.088 ms | — |
-| `streaming_int8` | 3.55 MB | 1.099 ms | — |
+Frontend and robust denoise parity (`features.py` ↔ `mel.ts`) holds to `3.73e-9` for speech-gated RMS normalization, `3.58e-6` for causal Slaney Log-Mel, and `3.58e-7` for adaptive robust Mel, with `100.0%` hard/soft mask match and exact Viterbi cue match across Python and TypeScript.
 
-- **48 kHz WASM Streaming Latency (`eval/bench_web_streaming.mjs`):** `1.21–1.82 ms` mean / `1.53–2.70 ms` p95 per 20 ms frame (**`11–16.6×` real-time**) on continuous 128-sample AudioWorklet chunks using `streaming_fp16`.
-- **Frontend & Robust Denoise Parity (`features.py` ↔ `mel.ts`):** Speech-gated RMS norm `3.73e-9`, causal Slaney Log-Mel `3.58e-6`, adaptive robust Mel `3.58e-7` max abs diff, `100.0%` hard/soft mask match, and `100.0%` exact Viterbi cue match across Python and TypeScript.
-- **Zero-Dependency Native Plugin Backends (Pure-NumPy & C11, `v0.4.0`):**
-  - **Pure-NumPy (`python/lipsync_2d/numpy_infer.py`, Blender 4.3–5.2+):** Vectorized BLAS/strided-slice `CausalConvNeXt` + pure-NumPy RIFF WAV (8/16/24/32-bit PCM, IEEE float32/64, EXTENSIBLE) + Kaiser-sinc resampler. Parity vs `lipsync_student_offline_fp32.onnx`: `7.15e-6` (`viseme15`), `6.44e-6` (`rhubarb9`), `7.15e-7` (`mouth_curves`); **100.0% exact cue match** across EN/JA/ES/phoneme-sweep clips (`auto`/`off`). 10 s CPU inference: **`73.7 ms` min / `138.4 ms` median** (`72–135×` real-time). Universal Blender Extension ZIP: **`6.33 MB` (`6.04 MiB`)**.
-  - **Zero-NumPy C11 (`plugins/krita-lipsync-2d/csrc/lipsync2d_native.c`, Krita 5.x):** Stock Krita 5.3.3 embeds Python 3.13 without NumPy; our `66 KB` C11 shared library reads the same `.npz` via Python stdlib `zipfile`. Parity vs `lipsync_student_offline_fp32.onnx`: `4.53e-6` (`viseme15`), `4.29e-6` (`rhubarb9`), `5.36e-7` (`mouth_curves`); **100.0% exact cue match** across all 12/12 demo cases (`auto`/`off`/`on`). 10 s CPU inference: **`34.5–45.6 ms` min / `52.6–56.7 ms` median** on macOS Apple Accelerate (`cblas_sgemm`), **`278.0 ms` min / `303.4 ms` median** in the zero-BLAS portable C11 fallback used on Linux/Windows. Universal Krita Docker ZIP: **`6.36 MB` (`6.07 MiB`)**.
+## 7. Architecture & 12-Format DCC Verification
 
-## 5. Architecture & 11-Format Production DCC Verification
+Both the Python (`python/lipsync_2d/features.py`) and TypeScript (`packages/lipsync-2d-web/src/mel.ts`) frontends normalize 16 kHz mono audio to `-18 dBFS` above a `-46 dBFS` speech gate (`+20 dB` max cap), apply the optional adaptive HPF (`95–170 Hz`) and dual-floor Mel-Wiener suppressor (`denoise="auto"|"on"|"off"`), and extract causal 80-bin Slaney Log-Mel frames (`25 ms` periodic Hann, `10 ms` hop, 512 FFT, `64–7800 Hz`, `(logMel + 6.0) / 4.0`). The 10-block causal ConvNeXt-TCN (`3.41M` params, `channels=288`, `kernel_size=5`, `dilations=(1, 2, 4, 8, 16, 1, 2, 4, 8, 16)`, `40 ms` lookahead, zero GRU ops) runs identically across PyTorch, ONNX, pure NumPy, C11, and SIMD128 WASM.
 
-- **Frontend (`python/lipsync_2d/features.py` & `packages/lipsync-2d-web/src/mel.ts`):** Speech-gated RMS normalization (`-18 dBFS` above `-46 dBFS`, `+20 dB` max cap) → adaptive HPF (`95–170 Hz`) + dual-floor Mel-Wiener suppressor (`denoise="auto"|"on"|"off"`) → causal 16 kHz mono 80-bin Slaney Log-Mel spectrogram (`25 ms` periodic Hann, `10 ms` hop, 512 FFT, `64–7800 Hz`, `(logMel + 6.0) / 4.0`).
-- **Student (`python/lipsync_2d/model.py`):** 10-block Pure Causal ConvNeXt-TCN (`3.41M` params, `channels=288`, `kernel_size=5`, `dilations=(1,2,4,8,16,1,2,4,8,16)`, 5.0 s receptive field, `40 ms` bounded lookahead, zero GRU ops). Outputs 50 Hz predictions for 15 Oculus visemes, 9 Rhubarb shapes (`X, A–H`), and 3 continuous mouth curves (`jawOpen`, `lipRound`, `lipClose`).
-- **Headless & Parser Verification (`eval/verify_dcc_imports.py` + `eval/verify_studio_v2.py`):**
-  - **Blender 5.2.1 LTS Extension (`plugins/blender-lipsync-2d`):** passes `blender --command extension validate` and clean `--factory-startup` install (`bpy.ops.extensions.package_install_files`) with zero external deps; live bake verified on VSE Sound Strip + Grease Pencil v3 `Time Offset` (`FIX` mode + `tree_node_filter`, `34/34` exact ONNX-FP32 cues, `CONSTANT` Slotted Actions keyframes), 3D Mesh Shape Keys (`viseme_X..H` + `jaw_open`/`lip_round`/`lip_close` + Oculus), and Armature Pose Bone (`rhubarb_viseme`).
-  - **Krita 5.3.3 Docker (`plugins/krita-lipsync-2d`):** passes Krita's official `PluginImporter` (`Import Python Plugin from File...`), runs natively inside Krita 5.3.3 GUI (`Python 3.13.5`, `numpy` unloaded) with `doc.audioTracks()` auto-detection, registered `LipSync 2D` docker, `34/34` exact animated keyframes + held-frame playback + clean re-bake, and fresh-wrapper-safe node identity (`uniqueId()` / `==`).
-  - **Blender 5.2 LTS `.py` exporter:** headless execution passes (`BLENDER_OK`, Py + TS, Slotted Actions `CONSTANT` keyframes).
-  - **Godot 4.7:** headless resource load passes (`GODOT_OK`, Py + TS `.tres`).
-  - **After Effects `.jsx`:** strict ES3 ExtendScript executes cleanly in Node VM mock host (`app.beginUndoGroup`, `KeyframeInterpolationType.HOLD` Time Remapping + `MarkerValue`, Py + TS).
-  - **Moho / OpenToonz `.dat`:** valid `MohoSwitch1` monotonic frame switch table (Rhubarb `X, A–H` and Preston Blair `rest, MBP, etc, E, AI, O, U, FV, L`, Py + TS).
-  - **Spine 2D `4.2.00` JSON:** valid skeleton, slot, skin attachments, and stepped attachment timeline (Py + TS).
-  - **Unity `.anim` YAML:** valid `%YAML 1.1` AnimationClip with stepped `Infinity` / `tangentMode: 103` curves (Py + TS).
-  - **Transparent PNG Sequence `.zip`:** verified via `zipfile.testzip() == None` and PIL RGBA alpha inspection (`512×512` transparent frames + edited `cues.json`) in Chromium Playwright (`qa/frontend-review.json`).
+The vocal-synth score parsers (`python/lipsync_2d/scores.py` and `packages/lipsync-2d-web/src/scores.ts`) share identical parsing logic for OpenUtau `.ustx`, Synthesizer V `.svp`, UTAU `.ust`, VOCALOID `.vsqx`, and `.lab` files, including hiragana/katakana, romaji, ARPABET, and multi-track selection.
 
-## Reproducing All Checks
+End-to-end verification covers every host and export target (`eval/verify_dcc_imports.py`, `eval/verify_studio_v2.py`, and `python/tests/`):
+
+- `blender-lipsync-2d-v0.5.0.zip` (`SPDX:GPL-3.0-or-later`) passes `blender --command extension validate` and clean `--factory-startup` install in Blender 5.2.1 LTS, baking both audio (`sing_ja_demo.wav`, `15` keys) and `.ustx` vocal scores (`sing_ja_demo.ustx`, `12` keys) onto Grease Pencil v3 with zero external dependencies.
+- `krita-lipsync-2d-v0.5.0.zip` passes `PluginImporter` structure checks, runs the bundled `Q4_g64` C11 engine without NumPy, matches NumPy cues 100% across all four built-in audio clips, and parses `.ustx`/`.svp`/`.ust`/`.vsqx`/`.lab` scores directly (GitHub Release CI builds macOS `.dylib`, Linux `.so`, and Windows `.dll` into the release ZIP via `--native-libs-dir`).
+- Live2D Cubism `.motion3.json` exports valid Cubism 3 `Meta` counters (`CurveCount`, `TotalSegmentCount`, `TotalPointCount`) with `ParamMouthOpenY`, `ParamMouthForm`, and optional `--live2d-vowels` (`ParamA`–`ParamO`), while AviUtl / PSDToolKit `.lab` writes 100-nanosecond integer timestamps in Rhubarb or Japanese 5-vowel (`a, i, u, e, o, sil`) labels.
+- OpenToonz and Tahoma2D drop-in CLI support accepts Rhubarb flags (`-r phonetic`, `--extendedShapes`, `--machineReadable`, `--quiet`, `-o`) directly.
+- Headless Blender 5.2 LTS `.py`, Godot 4 `.tres`, After Effects ES3 `.jsx`, Moho / OpenToonz `.dat`, Spine 4.2 JSON, and Unity `.anim` all verify with exact `32`-key Python ↔ TypeScript parity on `hello_studio.wav` (`v0.5.0` FP16 ONNX), and the Browser Studio verifies all 12 downloads plus transparent RGBA PNG `.zip` across desktop (`1280×900`) and mobile (`390×844`, 3× DPR) in Chromium Playwright (`qa/frontend-review.json`, `Q4_g64` `.ls2d`).
+
+## Reproducing all checks
 
 ```bash
 pytest -q
@@ -101,8 +131,7 @@ PYTHONPATH=.:python python eval/verify_py_ts_parity.py \
   --wav web/public/samples/hello_studio.wav \
   --offline-onnx path/to/lipsync_student_offline_fp32.onnx \
   --streaming-onnx path/to/lipsync_student_streaming_fp32.onnx
-PYTHONPATH=.:python python eval/verify_dcc_imports.py
-PYTHONPATH=.:python python eval/bench_noisy_bgm.py --openair-dir /path/to/openair
+PYTHONPATH=.:python python eval/verify_dcc_imports.py --onnx path/to/lipsync_student_offline_fp16.onnx
+PYTHONPATH=.:python python eval/bench_timit_rhubarb.py --onnx path/to/lipsync_student_offline_fp16.onnx
 PYTHONPATH=.:python python eval/verify_studio_v2.py
-node eval/bench_web_streaming.mjs
 ```

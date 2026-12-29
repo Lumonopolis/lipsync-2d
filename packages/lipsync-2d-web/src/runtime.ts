@@ -287,8 +287,8 @@ export class LipSyncEngine {
   }
 
   /**
-   * Load the compact 29 KB WASM SIMD128 kernel + .ls2d weight archive (< 2.0 MiB Q4 or 6.5 MiB FP16).
-   * Runs both offline and O(1) ring-buffer streaming at ~0.45-0.63 ms/frame with zero onnxruntime-web overhead.
+   * Load the compact 27 KB WASM SIMD128 kernel + .ls2d weight archive (1.85 MiB Q4 or 6.50 MiB FP16).
+   * Runs both offline and O(1) ring-buffer streaming at ~0.38-0.47 ms/frame with zero onnxruntime-web overhead.
    */
   async loadSimdModel(
     ls2dSource: string | ArrayBuffer | Uint8Array,

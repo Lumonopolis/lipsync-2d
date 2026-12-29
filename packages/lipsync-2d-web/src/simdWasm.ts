@@ -40,8 +40,8 @@ export function isLs2dBuffer(bytes: Uint8Array): boolean {
 }
 
 /**
- * Zero-dependency 29 KB WebAssembly SIMD128 inference runner for compact .ls2d weights.
- * Runs offline & O(1) ring-buffer streaming at ~0.45-0.63 ms/frame without onnxruntime-web.
+ * Zero-dependency 27 KB WebAssembly SIMD128 inference runner for compact .ls2d weights.
+ * Runs offline & O(1) ring-buffer streaming at ~0.38-0.47 ms/frame without onnxruntime-web.
  */
 export class SimdWasmRunner {
   private exports: SimdExports | null = null;

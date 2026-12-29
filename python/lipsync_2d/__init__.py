@@ -1,5 +1,7 @@
 """Real-time multilingual 2D lip-sync and viseme prediction."""
 
+__version__ = "0.5.0"
+
 from lipsync_2d.ctc_align import ctc_posteriors_to_spans, detect_speech_activity
 from lipsync_2d.decode import MouthCue, decode_anime_cues, decode_cues
 from lipsync_2d.numpy_infer import (
@@ -7,6 +9,7 @@ from lipsync_2d.numpy_infer import (
     NumpyLipSyncModel,
     analyze_audio_np,
     analyze_wav_np,
+    export_ls2d_weights,
     export_npz_weights,
 )
 from lipsync_2d.scores import (
@@ -57,6 +60,7 @@ __all__ = [
     "decode_anime_cues",
     "decode_cues",
     "detect_speech_activity",
+    "export_ls2d_weights",
     "export_npz_weights",
     "ipa_to_rhubarb9",
     "ipa_to_viseme15",

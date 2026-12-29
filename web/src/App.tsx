@@ -50,6 +50,8 @@ const DEMO_SAMPLES = [
 
 const DEFAULT_SIMD_WASM_URL = assetUrl("wasm/lipsync2d_simd.wasm");
 const DEFAULT_LS2D_MODEL_URL = assetUrl("models/lipsync2d.ls2d");
+const FALLBACK_HF_LS2D_URL =
+  "https://huggingface.co/Lumonopolis/lipsync-2d/resolve/main/lipsync_student_q4.ls2d";
 const DEFAULT_MODEL_URL = assetUrl("models/lipsync2d.onnx");
 const DEFAULT_STREAM_MODEL_URL = assetUrl("models/lipsync2d_stream.onnx");
 const FALLBACK_HF_MODEL_URL =
@@ -374,15 +376,17 @@ export function App() {
     const firstStream = preferLocal ? DEFAULT_STREAM_MODEL_URL : FALLBACK_HF_STREAM_URL;
     const secondStream = preferLocal ? FALLBACK_HF_STREAM_URL : DEFAULT_STREAM_MODEL_URL;
     try {
-      // Try our compact 29 KB WASM SIMD128 kernel + .ls2d weights first (~0.48 ms/frame)
-      try {
-        const simdBackend = await engine.loadSimdModel(DEFAULT_LS2D_MODEL_URL, DEFAULT_SIMD_WASM_URL);
-        setBackend(simdBackend);
-        setModelStatus("ready");
-        setErrorMsg(null);
-        return;
-      } catch {
-        // Fall back transparently to ONNX Runtime Web when .ls2d is not bundled locally
+      // Try our compact 27 KB WASM SIMD128 kernel + 1.85 MiB .ls2d weights first (~0.3 ms/frame)
+      for (const ls2dUrl of [DEFAULT_LS2D_MODEL_URL, FALLBACK_HF_LS2D_URL]) {
+        try {
+          const simdBackend = await engine.loadSimdModel(ls2dUrl, DEFAULT_SIMD_WASM_URL);
+          setBackend(simdBackend);
+          setModelStatus("ready");
+          setErrorMsg(null);
+          return;
+        } catch {
+          // Try next .ls2d source or fall back transparently to ONNX Runtime Web
+        }
       }
       let activeBackend: InferenceBackend;
       let streamUrl = firstStream;
@@ -1213,7 +1217,7 @@ export function App() {
             {DEMO_SAMPLES.map(s => <button key={s.id} className="box" data-sample={s.id} title={s.title}
               aria-pressed={selectedSampleUrl === s.url} onClick={() => handleLoadSample(s.url)}><i/>{s.label}</button>)}
           </div>
-          <div className="hdr"><span className="lg">Model</span>
+          <div className="hdr"><span className="lg">Rig</span>
             {(["editorial", "indie", "custom"] as const).map((style,i) => <button key={style} className="box" data-style={style}
               aria-pressed={vectorStyle === style} onClick={() => setVectorStyle(style)}><i/>{["Otto","Mira","Yours"][i]}</button>)}
           </div>

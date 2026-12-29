@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lipsync-2d"
-version = "0.4.0"
-description = "Real-time 2D lip-sync and visemes across 7 languages in a 6.55 MiB Apache-2.0 ONNX model"
+version = "0.5.0"
+description = "Real-time 2D lip-sync and visemes for speech and Vocaloid/anime singing across 7 languages (1.85 MiB Q4 / 6.55 MiB FP16, Apache-2.0)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
-keywords = ["lip-sync", "visemes", "2d-animation", "onnx", "rhubarb", "godot", "blender", "grease-pencil", "krita", "live2d", "after-effects", "moho", "spine", "unity"]
+keywords = ["lip-sync", "visemes", "2d-animation", "vocaloid", "openutau", "synthv", "anime", "onnx", "rhubarb", "godot", "blender", "grease-pencil", "krita", "live2d", "aviutl", "after-effects", "moho", "opentoonz", "spine", "unity"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

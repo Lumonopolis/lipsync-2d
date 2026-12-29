@@ -1,7 +1,7 @@
 {
   "name": "lipsync-2d-web",
-  "version": "0.3.0",
-  "description": "Real-time 2D lip-sync inference (ONNX Runtime Web), adaptive BGM/noise suppression, interactive cue editor, and 10 export formats (AE, Moho, Spine, Unity, Godot, Blender, Live2D, Rhubarb).",
+  "version": "0.5.0",
+  "description": "Real-time 2D lip-sync in a 27 KB SIMD128 WASM kernel (0.38-0.47 ms/frame, 1.85 MiB Q4 weights) or ONNX Runtime Web, vocal-synth score parser (.ustx/.svp/.ust/.vsqx/.lab), anime 5-vowel decoder, and 12 DCC exporters.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -15,10 +15,12 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./wasm/lipsync2d_simd.wasm": "./wasm/lipsync2d_simd.wasm"
   },
   "files": [
     "dist",
+    "wasm",
     "LICENSE",
     "README.md"
   ],

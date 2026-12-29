@@ -1,0 +1,477 @@
+{
+  "version": "0.5.0",
+  "singing_corpora": {
+    "before_v04": {
+      "lem_official_val": {
+        "n_utts": 24,
+        "n_frames": 4759,
+        "macro_f1_present": 0.3152,
+        "frame_acc": 0.2978,
+        "pred_silence_X_pct": 40.13,
+        "gt_silence_X_pct": 6.75,
+        "per_class_f1": {
+          "X": 0.2878,
+          "A": 0.4496,
+          "B": 0.5326,
+          "D": 0.2431,
+          "E": 0.1822,
+          "F": 0.2549,
+          "G": 0.2564
+        },
+        "anime_vowel5_macro_f1": 0.3033,
+        "anime_all6_macro_f1": 0.3184,
+        "vowel_open_recall_pct": 61.8
+      },
+      "lem_key_disjoint_test": {
+        "n_utts": 200,
+        "n_frames": 39654,
+        "macro_f1_present": 0.3248,
+        "frame_acc": 0.3947,
+        "pred_silence_X_pct": 39.78,
+        "gt_silence_X_pct": 8.64,
+        "per_class_f1": {
+          "X": 0.3421,
+          "A": 0.4224,
+          "B": 0.554,
+          "C": 0.3788,
+          "D": 0.368,
+          "E": 0.2295,
+          "F": 0.12,
+          "G": 0.2771,
+          "H": 0.2315
+        },
+        "anime_vowel5_macro_f1": 0.3496,
+        "anime_all6_macro_f1": 0.3663,
+        "vowel_open_recall_pct": 63.8
+      },
+      "vocalset_unseen_4singers": {
+        "n_utts": 635,
+        "n_frames": 225069,
+        "macro_f1_present": 0.2356,
+        "frame_acc": 0.258,
+        "pred_silence_X_pct": 60.53,
+        "gt_silence_X_pct": 12.31,
+        "per_class_f1": {
+          "X": 0.3251,
+          "B": 0.291,
+          "C": 0.3055,
+          "D": 0.2387,
+          "E": 0.161,
+          "F": 0.0922
+        },
+        "anime_vowel5_macro_f1": 0.2175,
+        "anime_all6_macro_f1": 0.2342,
+        "vowel_open_recall_pct": 43.4
+      }
+    },
+    "after_v05": {
+      "lem_official_val": {
+        "n_utts": 24,
+        "n_frames": 4759,
+        "macro_f1_present": 0.8566,
+        "frame_acc": 0.9069,
+        "pred_silence_X_pct": 7.27,
+        "gt_silence_X_pct": 6.75,
+        "per_class_f1": {
+          "X": 0.9415,
+          "A": 0.8874,
+          "B": 0.9098,
+          "D": 0.6993,
+          "E": 0.9484,
+          "F": 0.9509,
+          "G": 0.6592
+        },
+        "anime_vowel5_macro_f1": 0.8658,
+        "anime_all6_macro_f1": 0.8742,
+        "vowel_open_recall_pct": 98.4
+      },
+      "lem_key_disjoint_test": {
+        "n_utts": 200,
+        "n_frames": 39654,
+        "macro_f1_present": 0.8482,
+        "frame_acc": 0.8892,
+        "pred_silence_X_pct": 8.55,
+        "gt_silence_X_pct": 8.64,
+        "per_class_f1": {
+          "X": 0.9426,
+          "A": 0.8725,
+          "B": 0.8877,
+          "C": 0.8835,
+          "D": 0.8888,
+          "E": 0.9286,
+          "F": 0.888,
+          "G": 0.7113,
+          "H": 0.6311
+        },
+        "anime_vowel5_macro_f1": 0.8964,
+        "anime_all6_macro_f1": 0.8921,
+        "vowel_open_recall_pct": 96.7
+      },
+      "vocalset_unseen_4singers": {
+        "n_utts": 635,
+        "n_frames": 225069,
+        "macro_f1_present": 0.9012,
+        "frame_acc": 0.898,
+        "pred_silence_X_pct": 11.65,
+        "gt_silence_X_pct": 12.31,
+        "per_class_f1": {
+          "X": 0.9433,
+          "B": 0.9561,
+          "C": 0.9384,
+          "D": 0.8992,
+          "E": 0.8108,
+          "F": 0.8592
+        },
+        "anime_vowel5_macro_f1": 0.898,
+        "anime_all6_macro_f1": 0.9012,
+        "vowel_open_recall_pct": 99.6
+      }
+    }
+  },
+  "rival_head_to_head_vs_pyoko_toneprism_v1": {
+    "lem_val": {
+      "pyoko_toneprism_v1": {
+        "all": {
+          "n_frames": 3817,
+          "vowel5_macro_f1": 0.4033,
+          "all6_macro_f1": 0.4962,
+          "vowel_open_pct": 96.6,
+          "sil_bilabial_closed_pct": 93.1,
+          "per_class": {
+            "N": 0.8704,
+            "a": 0.0827,
+            "i": 0.715,
+            "u": 0.4044,
+            "o": 0.4084
+          }
+        },
+        "ja": {
+          "n_frames": 2103,
+          "vowel5_macro_f1": 0.471,
+          "all6_macro_f1": 0.6633,
+          "vowel_open_pct": 95.6,
+          "sil_bilabial_closed_pct": 93.1,
+          "per_class": {
+            "N": 0.8567,
+            "o": 0.47
+          }
+        },
+        "en": {
+          "n_frames": 1714,
+          "vowel5_macro_f1": 0.3997,
+          "all6_macro_f1": 0.4976,
+          "vowel_open_pct": 97.8,
+          "sil_bilabial_closed_pct": 93.0,
+          "per_class": {
+            "N": 0.8919,
+            "a": 0.2345,
+            "i": 0.7174,
+            "u": 0.4522,
+            "o": 0.1922
+          }
+        }
+      },
+      "lipsync_2d_v04_direct_v15": {
+        "all": {
+          "n_frames": 3817,
+          "vowel5_macro_f1": 0.3341,
+          "all6_macro_f1": 0.3503,
+          "vowel_open_pct": 55.1,
+          "sil_bilabial_closed_pct": 98.9,
+          "per_class": {
+            "N": 0.4164,
+            "a": 0.2984,
+            "i": 0.5678,
+            "u": 0.2929,
+            "o": 0.1759
+          }
+        },
+        "ja": {
+          "n_frames": 2103,
+          "vowel5_macro_f1": 0.1543,
+          "all6_macro_f1": 0.282,
+          "vowel_open_pct": 48.1,
+          "sil_bilabial_closed_pct": 100.0,
+          "per_class": {
+            "N": 0.4097,
+            "o": 0.1543
+          }
+        },
+        "en": {
+          "n_frames": 1714,
+          "vowel5_macro_f1": 0.434,
+          "all6_macro_f1": 0.4316,
+          "vowel_open_pct": 63.4,
+          "sil_bilabial_closed_pct": 97.2,
+          "per_class": {
+            "N": 0.4272,
+            "a": 0.6149,
+            "i": 0.5751,
+            "u": 0.296,
+            "o": 0.2446
+          }
+        }
+      },
+      "lipsync_2d_v05_fp16_direct_v15": {
+        "all": {
+          "n_frames": 3817,
+          "vowel5_macro_f1": 0.9082,
+          "all6_macro_f1": 0.9216,
+          "vowel_open_pct": 99.8,
+          "sil_bilabial_closed_pct": 97.8,
+          "per_class": {
+            "N": 0.9821,
+            "a": 0.7143,
+            "i": 0.9738,
+            "u": 0.9776,
+            "o": 0.9603
+          }
+        },
+        "ja": {
+          "n_frames": 2103,
+          "vowel5_macro_f1": 0.9808,
+          "all6_macro_f1": 0.9799,
+          "vowel_open_pct": 99.8,
+          "sil_bilabial_closed_pct": 97.5,
+          "per_class": {
+            "N": 0.9812,
+            "o": 0.9786
+          }
+        },
+        "en": {
+          "n_frames": 1714,
+          "vowel5_macro_f1": 0.9124,
+          "all6_macro_f1": 0.9253,
+          "vowel_open_pct": 99.8,
+          "sil_bilabial_closed_pct": 98.1,
+          "per_class": {
+            "N": 0.9835,
+            "a": 0.8048,
+            "i": 0.9738,
+            "u": 0.9776,
+            "o": 0.8866
+          }
+        }
+      },
+      "lipsync_2d_v05_q4g64_direct_v15": {
+        "all": {
+          "n_frames": 3817,
+          "vowel5_macro_f1": 0.9211,
+          "all6_macro_f1": 0.9327,
+          "vowel_open_pct": 99.8,
+          "sil_bilabial_closed_pct": 98.1,
+          "per_class": {
+            "N": 0.984,
+            "a": 0.7671,
+            "i": 0.9694,
+            "u": 0.9732,
+            "o": 0.9699
+          }
+        },
+        "ja": {
+          "n_frames": 2103,
+          "vowel5_macro_f1": 0.9895,
+          "all6_macro_f1": 0.985,
+          "vowel_open_pct": 99.8,
+          "sil_bilabial_closed_pct": 97.5,
+          "per_class": {
+            "N": 0.9827,
+            "o": 0.9873
+          }
+        },
+        "en": {
+          "n_frames": 1714,
+          "vowel5_macro_f1": 0.917,
+          "all6_macro_f1": 0.9301,
+          "vowel_open_pct": 99.7,
+          "sil_bilabial_closed_pct": 99.1,
+          "per_class": {
+            "N": 0.986,
+            "a": 0.8197,
+            "i": 0.9694,
+            "u": 0.9749,
+            "o": 0.9005
+          }
+        }
+      }
+    },
+    "timit_90spk_0st": {
+      "pyoko_toneprism_v1": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.6549,
+        "all6_macro_f1": 0.6625,
+        "vowel_open_pct": 95.4,
+        "sil_bilabial_closed_pct": 82.3,
+        "per_class": {
+          "N": 0.8614,
+          "a": 0.6801,
+          "i": 0.6467,
+          "u": 0.678,
+          "e": 0.5822,
+          "o": 0.5267
+        }
+      },
+      "lipsync_2d_v04_direct_v15": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.6712,
+        "all6_macro_f1": 0.7035,
+        "vowel_open_pct": 95.3,
+        "sil_bilabial_closed_pct": 93.8,
+        "per_class": {
+          "N": 0.9256,
+          "a": 0.7092,
+          "i": 0.674,
+          "u": 0.6535,
+          "e": 0.6511,
+          "o": 0.6078
+        }
+      },
+      "lipsync_2d_v05_fp16_direct_v15": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.6805,
+        "all6_macro_f1": 0.7141,
+        "vowel_open_pct": 95.9,
+        "sil_bilabial_closed_pct": 94.6,
+        "per_class": {
+          "N": 0.9345,
+          "a": 0.7173,
+          "i": 0.6987,
+          "u": 0.6547,
+          "e": 0.6586,
+          "o": 0.6207
+        }
+      },
+      "lipsync_2d_v05_q4g64_direct_v15": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.6812,
+        "all6_macro_f1": 0.7144,
+        "vowel_open_pct": 95.8,
+        "sil_bilabial_closed_pct": 94.5,
+        "per_class": {
+          "N": 0.9339,
+          "a": 0.7195,
+          "i": 0.693,
+          "u": 0.6607,
+          "e": 0.6536,
+          "o": 0.6257
+        }
+      }
+    },
+    "timit_90spk_4st": {
+      "pyoko_toneprism_v1": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.5869,
+        "all6_macro_f1": 0.605,
+        "vowel_open_pct": 96.7,
+        "sil_bilabial_closed_pct": 79.0,
+        "per_class": {
+          "N": 0.8527,
+          "a": 0.6417,
+          "i": 0.5664,
+          "u": 0.5754,
+          "e": 0.5395,
+          "o": 0.454
+        }
+      },
+      "lipsync_2d_v04_direct_v15": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.5716,
+        "all6_macro_f1": 0.6099,
+        "vowel_open_pct": 89.2,
+        "sil_bilabial_closed_pct": 92.1,
+        "per_class": {
+          "N": 0.866,
+          "a": 0.624,
+          "i": 0.5618,
+          "u": 0.5928,
+          "e": 0.533,
+          "o": 0.4817
+        }
+      },
+      "lipsync_2d_v05_fp16_direct_v15": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.5855,
+        "all6_macro_f1": 0.6254,
+        "vowel_open_pct": 90.3,
+        "sil_bilabial_closed_pct": 93.3,
+        "per_class": {
+          "N": 0.8809,
+          "a": 0.6471,
+          "i": 0.5799,
+          "u": 0.5924,
+          "e": 0.5533,
+          "o": 0.4989
+        }
+      },
+      "lipsync_2d_v05_q4g64_direct_v15": {
+        "n_frames": 8505,
+        "vowel5_macro_f1": 0.5851,
+        "all6_macro_f1": 0.6253,
+        "vowel_open_pct": 90.7,
+        "sil_bilabial_closed_pct": 93.3,
+        "per_class": {
+          "N": 0.8841,
+          "a": 0.6543,
+          "i": 0.5781,
+          "u": 0.587,
+          "e": 0.5556,
+          "o": 0.4925
+        }
+      }
+    }
+  },
+  "quantization_gate_v05": {
+    "fp16_ls2d_bytes": 6815354,
+    "q8_g64_ls2d_bytes": 3601274,
+    "q4_g64_ls2d_bytes": 1942394,
+    "deltas_vs_fp16": {
+      "q8": {
+        "ls2d_mib": 3.434,
+        "lem_all6_delta": 0.0003,
+        "lem_vowel5_delta": 0.0004,
+        "timit_0st_r9_vit_delta": 0.0012,
+        "timit_0st_v6_all6_delta": 0.0002,
+        "timit_4st_r9_vit_delta": -0.0004,
+        "timit_4st_v6_all6_delta": 0.0015
+      },
+      "q4": {
+        "ls2d_mib": 1.852,
+        "lem_all6_delta": 0.0111,
+        "lem_vowel5_delta": 0.0129,
+        "timit_0st_r9_vit_delta": 0.0058,
+        "timit_0st_v6_all6_delta": 0.0004,
+        "timit_4st_r9_vit_delta": -0.0048,
+        "timit_4st_v6_all6_delta": 0.0003
+      }
+    },
+    "numpy_eval_first90_timit_and_lem_val": {
+      "fp16": {
+        "ls2d_bytes": 6815354,
+        "npz_bytes": 6841034,
+        "timit_0st_r9_vit": 0.6149,
+        "timit_0st_v6_all6": 0.714,
+        "timit_4st_r9_vit": 0.528,
+        "timit_4st_v6_all6": 0.625,
+        "lem_val_all6": 0.9216
+      },
+      "q8": {
+        "ls2d_bytes": 3601274,
+        "npz_bytes": 3632234,
+        "timit_0st_r9_vit": 0.6161,
+        "timit_0st_v6_all6": 0.7142,
+        "timit_4st_r9_vit": 0.5276,
+        "timit_4st_v6_all6": 0.6265,
+        "lem_val_all6": 0.9219
+      },
+      "q4": {
+        "ls2d_bytes": 1942394,
+        "npz_bytes": 1973354,
+        "timit_0st_r9_vit": 0.6207,
+        "timit_0st_v6_all6": 0.7144,
+        "timit_4st_r9_vit": 0.5232,
+        "timit_4st_v6_all6": 0.6253,
+        "lem_val_all6": 0.9327
+      }
+    }
+  }
+}
