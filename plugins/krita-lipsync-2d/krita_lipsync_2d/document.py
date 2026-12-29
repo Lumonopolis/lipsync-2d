@@ -116,11 +116,45 @@ def _is_preston_blair_group(names: list[str]) -> bool:
     return len(lowered & pb_markers) >= 2
 
 
+def _is_anime_vowel_group(names: list[str]) -> bool:
+    lowered = {_strip_mouth_prefix(n) for n in names}
+    kana_set = {"あ", "い", "う", "え", "お", "ん"}
+    if len(lowered & kana_set) >= 2:
+        return True
+    vowel_only = {"a", "i", "u", "e", "o", "n"}
+    rhubarb_only = {"b", "c", "d", "f", "g", "h", "x"}
+    return len(lowered & {"a", "i", "u", "e", "o"}) >= 3 and len(lowered & rhubarb_only) == 0
+
+
 def match_group_children(group_node: Any) -> dict[str, Any]:
-    """Map Rhubarb shapes ('X','A'..'H') -> child nodes inside a Krita Group Layer."""
+    """Map Rhubarb shapes ('X','A'..'H') -> child nodes inside a Krita Group Layer.
+
+    Supports Rhubarb (X, A-H), Preston Blair (rest, MBP, etc, E, AI, O, U, FV, L),
+    and Japanese/anime 5-vowel mouth groups (あ/い/う/え/お/ん or a/i/u/e/o/N).
+    """
     children = list(group_node.childNodes())
     names = [str(c.name()) for c in children]
     use_pb = _is_preston_blair_group(names)
+    use_anime = (not use_pb) and _is_anime_vowel_group(names)
+
+    if use_anime:
+        anime_by_key: dict[str, Any] = {}
+        anime_aliases = {
+            "あ": "a", "a": "a",
+            "い": "i", "i": "i",
+            "う": "u", "u": "u",
+            "え": "e", "e": "e",
+            "お": "o", "o": "o",
+            "ん": "N", "n": "N", "x": "N", "rest": "N", "closed": "N", "sil": "N", "pau": "N",
+        }
+        for child in children:
+            if hasattr(child, "type") and str(child.type()) == "grouplayer":
+                continue
+            key = anime_aliases.get(_strip_mouth_prefix(child.name()))
+            if key and key not in anime_by_key:
+                anime_by_key[key] = child
+        rhubarb_to_v = {"X": "N", "A": "N", "B": "i", "C": "e", "D": "a", "E": "o", "F": "u", "G": "u", "H": "i"}
+        return {r_shape: anime_by_key[v] for r_shape, v in rhubarb_to_v.items() if v in anime_by_key}
 
     pb_map = {
         "rest": "X",

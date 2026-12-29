@@ -43,6 +43,31 @@ export const RHUBARB_SHAPES = ["X", "A", "B", "C", "D", "E", "F", "G", "H"] as c
 
 export type RhubarbShape = (typeof RHUBARB_SHAPES)[number];
 
+export const ANIME_VOWELS = ["N", "a", "i", "u", "e", "o"] as const;
+
+export type AnimeVowel = (typeof ANIME_VOWELS)[number];
+
+export const ANIME_VOWEL_KANA: Record<AnimeVowel, string> = {
+  N: "ん",
+  a: "あ",
+  i: "い",
+  u: "う",
+  e: "え",
+  o: "お",
+};
+
+export const RHUBARB_TO_ANIME_VOWEL: Record<RhubarbShape, AnimeVowel> = {
+  X: "N",
+  A: "N",
+  B: "i",
+  C: "e",
+  D: "a",
+  E: "o",
+  F: "u",
+  G: "u",
+  H: "i",
+};
+
 export const MOUTH_CURVE_NAMES = ["jawOpen", "lipRound", "lipClose"] as const;
 
 export type MouthCurveName = (typeof MOUTH_CURVE_NAMES)[number];

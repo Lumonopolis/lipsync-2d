@@ -30,12 +30,21 @@ import {
   toBlenderPython,
   toGodotTres,
   toLive2DJson,
+  toLive2DMotion3Json,
   toMohoDat,
+  toPsdToolkitLab,
   toRhubarbJson,
   toRhubarbTsv,
   toRhubarbXml,
   toSpineJson,
   toUnityAnim,
+  cuesToAnimeVowels,
+  parseLab,
+  parseScoreText,
+  parseSvp,
+  parseUst,
+  parseUstx,
+  parseVsqx,
   type FramePrediction,
 } from "../src/index.js";
 
@@ -369,5 +378,183 @@ describe("Format exporters", () => {
     const { cues: merged } = mergeCueWithNeighbor(split, 1, "right");
     expect(merged).toHaveLength(4);
     expect(merged[1]!.end).toBe(moved[1]!.end);
+  });
+});
+
+describe("Vocal synth score parsers, Cubism .motion3.json, PSDToolKit .lab, and anime vowels", () => {
+  const sampleUstx = [
+    "name: MikuTest",
+    "resolution: 480",
+    "tempos:",
+    "  - position: 0",
+    "    bpm: 120",
+    "  - position: 960",
+    "    bpm: 180",
+    "tracks:",
+    "  - track_name: Lead Vocal",
+    "  - track_name: Harmony",
+    "voice_parts:",
+    "  - name: Chorus",
+    "    track_no: 0",
+    "    position: 480",
+    "    notes:",
+    "      - position: 0",
+    "        duration: 480",
+    "        tone: 64",
+    '        lyric: "ま"',
+    "      - position: 480",
+    "        duration: 480",
+    "        tone: 66",
+    '        lyric: "ー"',
+    "      - position: 960",
+    "        duration: 240",
+    "        tone: 67",
+    '        lyric: "a ふぁ"',
+    "      - position: 1200",
+    "        duration: 240",
+    "        tone: 67",
+    '        lyric: "R"',
+    "      - position: 1440",
+    "        duration: 480",
+    "        tone: 69",
+    '        lyric: "love"',
+    "        phoneme_overrides:",
+    "          - index: 0",
+    '            phoneme: "l"',
+    "          - index: 1",
+    '            phoneme: "aa"',
+    "          - index: 2",
+    '            phoneme: "v"',
+    "  - name: Harm",
+    "    track_no: 1",
+    "    position: 0",
+    "    notes:",
+    "      - position: 0",
+    "        duration: 480",
+    "        tone: 60",
+    '        lyric: "お"',
+  ].join("\n");
+
+  const sampleSvp = JSON.stringify({
+    version: 1,
+    time: {
+      tempo: [
+        { position: 0, bpm: 120 },
+        { position: 1411200000, bpm: 240 },
+      ],
+    },
+    library: [
+      {
+        uuid: "grp-chorus",
+        notes: [{ onset: 0, duration: 705600000, lyrics: "ふぉ", phonemes: "f o", pitch: 67 }],
+      },
+    ],
+    tracks: [
+      {
+        name: "Kasane Teto",
+        mainRef: { blickOffset: 0 },
+        mainGroup: {
+          notes: [
+            { onset: 0, duration: 705600000, lyrics: "ぱ", phonemes: "", pitch: 62 },
+            { onset: 705600000, duration: 705600000, lyrics: "-", phonemes: "", pitch: 64 },
+          ],
+        },
+        groups: [{ groupID: "grp-chorus", blickOffset: 1411200000 }],
+      },
+    ],
+  });
+
+  const sampleUst = [
+    "[#SETTING]",
+    "Tempo=120.00",
+    "[#0000]",
+    "Length=480",
+    "Lyric=R",
+    "[#0001]",
+    "Length=480",
+    "Lyric=a ま",
+    "[#0002]",
+    "Length=480",
+    "Lyric=-",
+    "Tempo=240.00",
+    "[#0003]",
+    "Length=480",
+    "Lyric=ふ",
+  ].join("\n");
+
+  const sampleVsqx = `<?xml version="1.0" encoding="UTF-8"?>
+<vsq4 xmlns="http://www.yamaha.co.jp/vocaloid/schema/vsq4/">
+  <masterTrack><resolution>480</resolution><tempo><t>0</t><v>12000</v></tempo></masterTrack>
+  <vsTrack><tNo>0</tNo><name>Miku</name><vsPart><t>480</t>
+    <note><t>0</t><dur>480</dur><n>64</n><y>み</y><p>m' i</p></note>
+    <note><t>480</t><dur>480</dur><n>65</n><y>く</y><p>k M</p></note>
+  </vsPart></vsTrack>
+</vsq4>`;
+
+  const sampleLab = [
+    "0 2000000 pau",
+    "2000000 3000000 xx^pau-m+a=k/A:0",
+    "3000000 8000000 pau^m-a+k=u/A:0",
+    "8000000 10000000 m^a-f+u=pau/A:0",
+    "10000000 15000000 a^f-u+pau=xx/A:0",
+  ].join("\n");
+
+  it("parses .ustx, .svp, .ust, .vsqx, and .lab identically to Python", () => {
+    const tlUstx = parseUstx(sampleUstx, "miku.ustx");
+    expect(tlUstx.selectedTrack).toBe(0);
+    expect(tlUstx.tracks).toHaveLength(2);
+    expect(tlUstx.rhubarbCues.slice(0, 3).map((c) => c.value)).toEqual(["X", "A", "D"]);
+    expect(tlUstx.rhubarbCues[2]!.end).toBeCloseTo(1 + 1 / 3, 2);
+    expect(tlUstx.rhubarbCues[tlUstx.rhubarbCues.length - 1]!.value).toBe("G");
+    expect(parseUstx(sampleUstx, "miku.ustx", "Harmony").rhubarbCues.map((c) => c.value)).toEqual(["E"]);
+
+    const tlSvp = parseSvp(sampleSvp, "teto.svp");
+    expect(tlSvp.rhubarbCues.map((c) => c.value)).toEqual(["A", "D", "G", "E"]);
+    expect(tlSvp.duration).toBeCloseTo(1.25, 3);
+
+    const tlUst = parseUst(sampleUst, "song.ust");
+    expect(tlUst.rhubarbCues.map((c) => c.value)).toEqual(["X", "A", "D", "G", "F"]);
+    expect(tlUst.duration).toBeCloseTo(1.5, 3);
+
+    const tlVsqx = parseVsqx(sampleVsqx, "miku.vsqx");
+    expect(tlVsqx.rhubarbCues.map((c) => c.value)).toEqual(["X", "A", "B", "F"]);
+    expect(tlVsqx.duration).toBeCloseTo(1.5, 3);
+
+    const tlLab = parseLab(sampleLab, "take.lab");
+    expect(tlLab.rhubarbCues.map((c) => c.value)).toEqual(["X", "A", "D", "G", "F"]);
+    expect(parseScoreText(sampleSvp, "song.svp").duration).toBeCloseTo(1.25, 3);
+  });
+
+  it("exports spec-compliant Live2D .motion3.json, PSDToolKit .lab, and 5-vowel anime presets", () => {
+    const tl = parseSvp(sampleSvp);
+    const m3 = JSON.parse(toLive2DMotion3Json(tl.frames, tl.rhubarbCues, 30));
+    expect(m3.Version).toBe(3);
+    expect(m3.Meta.CurveCount).toBe(3);
+    expect(m3.Curves.map((c: { Id: string }) => c.Id)).toEqual(["LipSync", "ParamMouthOpenY", "ParamMouthForm"]);
+    expect(m3.Meta.UserDataCount).toBe(tl.rhubarbCues.length);
+    let totalSegs = 0;
+    let totalPts = 0;
+    for (const c of m3.Curves as Array<{ Segments: number[] }>) {
+      let idx = 2;
+      totalPts += 1;
+      while (idx < c.Segments.length) {
+        expect(c.Segments[idx]).toBe(0);
+        totalSegs += 1;
+        totalPts += 1;
+        idx += 3;
+      }
+      expect(idx).toBe(c.Segments.length);
+    }
+    expect(totalSegs).toBe(m3.Meta.TotalSegmentCount);
+    expect(totalPts).toBe(m3.Meta.TotalPointCount);
+
+    const lab = toPsdToolkitLab(tl.rhubarbCues);
+    expect(lab.split("\n")[0]).toMatch(/^\d+ \d+ pau$/);
+    expect(lab).toContain(" a\n");
+    expect(lab).toContain(" o\n");
+
+    expect(cuesToAnimeVowels(tl.rhubarbCues).map((c) => c.value)).toEqual(["N", "a", "u", "o"]);
+    expect(toMohoDat(tl.rhubarbCues, 24, false, "anime")).toContain("1 N\n");
+    expect(toAfterEffectsJsx(tl.rhubarbCues, 24, "Mouth", true, "anime")).toContain("6-frame anime mouth");
   });
 });

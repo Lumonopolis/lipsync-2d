@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +12,41 @@ import torch
 from onnx import TensorProto, helper, numpy_helper
 
 from lipsync_2d.model import LipSyncStudent, StreamingStudentWrapper
+from lipsync_2d.visemes import ANIME_VOWELS, OCULUS_VISEMES, RHUBARB_SHAPES
+
+
+def write_hf_model_config(
+    model: LipSyncStudent,
+    output_path: str | Path,
+    *,
+    version: str = "0.5.0",
+) -> Path:
+    """Write standard Hugging Face config.json so Hub tracks model downloads and exposes architecture metadata."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "model_type": "lipsync-2d",
+        "architectures": ["LipSyncStudent"],
+        "version": version,
+        "sample_rate": 16000,
+        "frame_rate_hz": 50,
+        "n_mels": model.config.n_mels,
+        "model_config": asdict(model.config),
+        "oculus_visemes": list(OCULUS_VISEMES),
+        "rhubarb_shapes": list(RHUBARB_SHAPES),
+        "anime_vowels": list(ANIME_VOWELS),
+        "languages": ["en", "es", "fr", "de", "zh", "ko", "ja"],
+        "onnx_files": {
+            "offline_fp16": "onnx/lipsync_student_offline_fp16.onnx",
+            "offline_int8": "onnx/lipsync_student_offline_int8.onnx",
+            "offline_fp32": "onnx/lipsync_student_offline_fp32.onnx",
+            "streaming_fp16": "onnx/lipsync_student_streaming_fp16.onnx",
+            "streaming_int8": "onnx/lipsync_student_streaming_int8.onnx",
+            "streaming_fp32": "onnx/lipsync_student_streaming_fp32.onnx",
+        },
+    }
+    out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return out
 
 
 def _export_torch_onnx(

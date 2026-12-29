@@ -8,9 +8,25 @@ from lipsync_2d.numpy_infer import (
     analyze_wav_np,
     export_npz_weights,
 )
+from lipsync_2d.scores import (
+    SCORE_EXTENSIONS,
+    ScoreNote,
+    ScoreTimeline,
+    ScoreTrackInfo,
+    is_score_file,
+    load_score_file,
+    parse_lab,
+    parse_svp,
+    parse_ust,
+    parse_ustx,
+    parse_vsqx,
+)
 from lipsync_2d.visemes import (
+    ANIME_VOWEL_KANA,
+    ANIME_VOWELS,
     OCULUS_VISEMES,
     RHUBARB_SHAPES,
+    RHUBARB_TO_ANIME_VOWEL,
     VISEME15_TO_RHUBARB9_IDX,
     build_vocab_projection_matrices,
     ipa_to_rhubarb9,
@@ -20,10 +36,17 @@ from lipsync_2d.visemes import (
 )
 
 __all__ = [
+    "ANIME_VOWELS",
+    "ANIME_VOWEL_KANA",
     "AnalysisResult",
     "NumpyLipSyncModel",
     "OCULUS_VISEMES",
     "RHUBARB_SHAPES",
+    "RHUBARB_TO_ANIME_VOWEL",
+    "SCORE_EXTENSIONS",
+    "ScoreNote",
+    "ScoreTimeline",
+    "ScoreTrackInfo",
     "VISEME15_TO_RHUBARB9_IDX",
     "analyze_audio_np",
     "analyze_wav_np",
@@ -33,6 +56,13 @@ __all__ = [
     "export_npz_weights",
     "ipa_to_rhubarb9",
     "ipa_to_viseme15",
+    "is_score_file",
+    "load_score_file",
     "load_xlsr_espeak_vocab",
+    "parse_lab",
+    "parse_svp",
+    "parse_ust",
+    "parse_ustx",
+    "parse_vsqx",
     "viseme15_to_rhubarb9",
 ]

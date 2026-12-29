@@ -1,6 +1,10 @@
 import {
+  ANIME_VOWELS,
+  ANIME_VOWEL_KANA,
   OCULUS_VISEMES,
   RHUBARB_SHAPES,
+  RHUBARB_TO_ANIME_VOWEL,
+  type AnimeVowel,
   type FramePrediction,
   type LipSyncCue,
   type RhubarbJsonOutput,
@@ -286,6 +290,157 @@ export function toBlenderPython(
   ].join("\n");
 }
 
+export function cuesToAnimeVowels(
+  cues: readonly LipSyncCue<RhubarbShape>[],
+  kana = false,
+): LipSyncCue<string>[] {
+  const out: LipSyncCue<string>[] = [];
+  for (const c of cues) {
+    const base: AnimeVowel = RHUBARB_TO_ANIME_VOWEL[c.value] ?? "N";
+    const value = kana ? ANIME_VOWEL_KANA[base] : base;
+    const prev = out[out.length - 1];
+    if (prev && prev.value === value && Math.abs(prev.end - c.start) <= 0.005) {
+      prev.end = c.end;
+      prev.confidence = Math.min(prev.confidence, c.confidence);
+    } else {
+      out.push({ start: c.start, end: c.end, value, confidence: c.confidence });
+    }
+  }
+  return out;
+}
+
+function decimateLinearPoints(
+  times: readonly number[],
+  values: readonly number[],
+  eps = 0.015,
+): Array<readonly [number, number]> {
+  const n = times.length;
+  if (n <= 2) return times.map((t, i) => [t, values[i]!] as const);
+  const out: Array<readonly [number, number]> = [[times[0]!, values[0]!]];
+  let lastI = 0;
+  for (let i = 1; i < n - 1; i++) {
+    const t0 = times[lastI]!;
+    const v0 = values[lastI]!;
+    const t2 = times[i + 1]!;
+    const v2 = values[i + 1]!;
+    const interp = t2 > t0 ? v0 + (v2 - v0) * ((times[i]! - t0) / (t2 - t0)) : v0;
+    if (Math.abs(values[i]! - interp) > eps || Math.abs(values[i]! - v0) > 0.25) {
+      out.push([times[i]!, values[i]!]);
+      lastI = i;
+    }
+  }
+  out.push([times[n - 1]!, values[n - 1]!]);
+  return out;
+}
+
+function packCubismLinearSegments(points: ReadonlyArray<readonly [number, number]>): {
+  segments: number[];
+  segmentCount: number;
+  pointCount: number;
+} {
+  if (points.length === 0) return { segments: [0, 0], segmentCount: 0, pointCount: 1 };
+  const segments: number[] = [round4(points[0]![0]), round4(points[0]![1])];
+  for (let i = 1; i < points.length; i++) {
+    segments.push(0, round4(points[i]![0]), round4(points[i]![1]));
+  }
+  return {
+    segments,
+    segmentCount: Math.max(0, points.length - 1),
+    pointCount: points.length,
+  };
+}
+
+/**
+ * Export official Live2D Cubism 3/4/5 `.motion3.json` (Live2D/CubismSpecs compliant).
+ */
+export function toLive2DMotion3Json(
+  frames: readonly FramePrediction[],
+  cues: readonly LipSyncCue<RhubarbShape>[] = [],
+  fps = 30,
+  includeUserData = true,
+): string {
+  if (fps <= 0 || !Number.isFinite(fps)) {
+    throw new RangeError(`Invalid fps: ${fps}`);
+  }
+  const nFrames = frames.length;
+  let duration = nFrames > 0 ? round4(nFrames * 0.02) : 0.02;
+  let times: number[];
+  let openY: number[];
+  let form: number[];
+
+  if (nFrames > 0) {
+    times = frames.map((_, i) => round4(i * 0.02));
+    openY = frames.map((f) => clamp01(f.mouthCurves.jawOpen));
+    form = frames.map((f) => {
+      const spread = (f.viseme15Probs[11] ?? 0) + (f.viseme15Probs[12] ?? 0);
+      return clamp11(spread - clamp01(f.mouthCurves.lipRound) * 0.9);
+    });
+    if (duration > times[times.length - 1]!) {
+      times.push(duration);
+      openY.push(openY[openY.length - 1]!);
+      form.push(form[form.length - 1]!);
+    }
+  } else {
+    times = [0, 0.02];
+    openY = [0, 0];
+    form = [0, 0];
+  }
+
+  const openPts = decimateLinearPoints(times, openY, 0.015);
+  const formPts = decimateLinearPoints(times, form, 0.02);
+  const ls = packCubismLinearSegments(openPts);
+  const op = packCubismLinearSegments(openPts);
+  const fm = packCubismLinearSegments(formPts);
+
+  const curves = [
+    { Target: "Model", Id: "LipSync", Segments: ls.segments },
+    { Target: "Parameter", Id: "ParamMouthOpenY", Segments: op.segments },
+    { Target: "Parameter", Id: "ParamMouthForm", Segments: fm.segments },
+  ];
+
+  const meta: Record<string, unknown> = {
+    Duration: round4(duration),
+    Fps: Math.round(fps * 1000) / 1000,
+    Loop: false,
+    AreBeziersRestricted: true,
+    FadeInTime: 0.0,
+    FadeOutTime: 0.0,
+    CurveCount: curves.length,
+    TotalSegmentCount: ls.segmentCount + op.segmentCount + fm.segmentCount,
+    TotalPointCount: ls.pointCount + op.pointCount + fm.pointCount,
+  };
+
+  const payload: Record<string, unknown> = {
+    Version: 3,
+    Meta: meta,
+    Curves: curves,
+  };
+
+  if (includeUserData && cues.length > 0) {
+    const encoder = new TextEncoder();
+    const userData = cues.map((c) => ({ Time: round4(c.start), Value: String(c.value) }));
+    meta.UserDataCount = userData.length;
+    meta.TotalUserDataSize = userData.reduce((acc, u) => acc + encoder.encode(u.Value).length, 0);
+    payload.UserData = userData;
+  }
+
+  return JSON.stringify(payload, null, 2) + "\n";
+}
+
+/**
+ * Export AviUtl / AviUtl2 PSDToolKit `.lab` (100 ns HTS timestamps + a/i/u/e/o/pau vowels).
+ */
+export function toPsdToolkitLab(cues: readonly LipSyncCue<RhubarbShape>[], usePau = true): string {
+  const animeCues = cuesToAnimeVowels(cues, false);
+  const lines = animeCues.map((c) => {
+    const t0 = Math.max(0, Math.round(c.start * 10_000_000));
+    const t1 = Math.max(t0 + 1, Math.round(c.end * 10_000_000));
+    const lbl = usePau && c.value === "N" ? "pau" : c.value;
+    return `${t0} ${t1} ${lbl}`;
+  });
+  return lines.length > 0 ? lines.join("\n") + "\n" : "";
+}
+
 /**
  * Export cues as a Moho / OpenToonz / Tahoma2D switch-layer `.dat` file (`MohoSwitch1`).
  */
@@ -293,14 +448,21 @@ export function toMohoDat(
   cues: readonly LipSyncCue<RhubarbShape>[],
   fps = 24,
   usePrestonBlair = false,
+  mouthSet: "rhubarb" | "anime" = "rhubarb",
 ): string {
   if (fps <= 0 || !Number.isFinite(fps)) {
     throw new RangeError(`Invalid fps: ${fps}`);
   }
+  const activeCues = mouthSet === "anime" ? cuesToAnimeVowels(cues, false) : cues;
   const frameMap = new Map<number, string>();
-  for (const c of cues) {
+  for (const c of activeCues) {
     const frame = Math.max(1, Math.round(c.start * fps) + 1);
-    const label = usePrestonBlair ? PRESTON_BLAIR_MAP[c.value] : c.value;
+    const label =
+      mouthSet === "anime"
+        ? c.value
+        : usePrestonBlair
+          ? PRESTON_BLAIR_MAP[c.value as RhubarbShape]
+          : c.value;
     frameMap.set(frame, label);
   }
   const sortedFrames = Array.from(frameMap.keys()).sort((a, b) => a - b);
@@ -328,17 +490,26 @@ export function toAfterEffectsJsx(
   fps = 24,
   layerName = "Mouth",
   addMarkers = true,
+  mouthSet: "rhubarb" | "anime" = "rhubarb",
 ): string {
   if (fps <= 0 || !Number.isFinite(fps)) {
     throw new RangeError(`Invalid fps: ${fps}`);
   }
-  const cueRows = cues.map((c) => {
-    const idx = Math.max(0, RHUBARB_SHAPES.indexOf(c.value));
+  const activeCues = mouthSet === "anime" ? cuesToAnimeVowels(cues, false) : cues;
+  const usageHint =
+    mouthSet === "anime"
+      ? "// Usage: Select your 6-frame anime mouth precomp layer (frames 0..5 = N,a,i,u,e,o)"
+      : "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)";
+  const cueRows = activeCues.map((c) => {
+    const idx =
+      mouthSet === "anime"
+        ? Math.max(0, (ANIME_VOWELS as readonly string[]).indexOf(c.value))
+        : Math.max(0, RHUBARB_SHAPES.indexOf(c.value as RhubarbShape));
     return `    [${round4(c.start)}, ${round4(c.end)}, ${idx}, ${es3String(c.value)}]`;
   });
   return [
     "// LipSync 2D - Adobe After Effects ExtendScript (ES3)",
-    "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)",
+    usageHint,
     "// then run File -> Scripts -> Run Script File...",
     "(function () {",
     `  var TARGET_LAYER_NAME = ${es3String(layerName)};`,

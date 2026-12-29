@@ -271,7 +271,7 @@ def test_plugin_zip_builds_and_c11_parity(tmp_path: Path) -> None:
 
     with zipfile.ZipFile(b_zip, "r") as zf:
         names = set(zf.namelist())
-        assert {"blender_manifest.toml", "__init__.py", "bake.py", "core_bridge.py", "core/numpy_infer.py", "weights/lipsync_student_fp16.npz"}.issubset(names)
+        assert {"blender_manifest.toml", "__init__.py", "bake.py", "core_bridge.py", "core/numpy_infer.py", "core/scores.py", "weights/lipsync_student_fp16.npz"}.issubset(names)
 
     with zipfile.ZipFile(k_zip, "r") as zf:
         names = set(zf.namelist())
@@ -279,6 +279,7 @@ def test_plugin_zip_builds_and_c11_parity(tmp_path: Path) -> None:
         assert "krita_lipsync_2d/" in names
         assert "krita_lipsync_2d/__init__.py" in names
         assert "krita_lipsync_2d.desktop" in names
+        assert "krita_lipsync_2d/core/scores.py" in names
         assert "krita_lipsync_2d/weights/lipsync_student_fp16.npz" in names
         cfg = configparser.ConfigParser()
         cfg.read_string(zf.read("krita_lipsync_2d.desktop").decode("utf-8"))
@@ -513,4 +514,39 @@ def test_blender_bake_timing_slot_isolation_and_filter_clearing() -> None:
     )
     assert bake._iter_owner_fcurves(obj_unassigned) == []
     assert bake._rna_escape('Mouth "Main" \\ 1') == 'Mouth \\"Main\\" \\\\ 1'
+
+
+def test_krita_anime_5vowel_group_and_score_input(tmp_path: Path) -> None:
+    from krita_lipsync_2d.engine import analyze_audio_file  # type: ignore[import-not-found]
+
+    doc = _MockKritaDoc(w=8, h=8, fps=24)
+    root = doc.rootNode()
+    grp = doc.createNode("アニメ口パク", "grouplayer")
+    root.addChildNode(grp, None)
+    colors = {
+        "ん": bytes([1, 1, 1, 255]),
+        "あ": bytes([200, 10, 10, 255]),
+        "い": bytes([10, 200, 10, 255]),
+        "う": bytes([10, 10, 200, 255]),
+        "え": bytes([200, 200, 10, 255]),
+        "お": bytes([200, 10, 200, 255]),
+    }
+    for name, px in colors.items():
+        n = doc.createNode(name, "paintlayer")
+        grp.addChildNode(n, None)
+        n.setPixelData(px * 64, 0, 0, 8, 8)
+
+    matched = match_group_children(grp)
+    assert matched["X"].name() == "ん" and matched["A"].name() == "ん"
+    assert matched["D"].name() == "あ" and matched["E"].name() == "お" and matched["F"].name() == "う"
+
+    ust_path = tmp_path / "miku.ust"
+    ust_path.write_text("[#SETTING]\nTempo=120\n[#0000]\nLength=480\nLyric=ま\n[#0001]\nLength=480\nLyric=お\n", encoding="utf-8")
+    cues, dur = analyze_audio_file(ust_path)
+    assert [c.value for c in cues] == ["A", "D", "E"]
+    assert abs(dur - 1.0) < 0.01
+    sources = find_mouth_sources(doc)
+    assert len(sources) == 1
+    assert apply_cues_to_document(doc, cues, sources[0], duration_s=dur) == 3
+
 

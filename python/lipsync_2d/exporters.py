@@ -9,7 +9,14 @@ from xml.sax.saxutils import escape
 import numpy as np
 
 from lipsync_2d.decode import MouthCue
-from lipsync_2d.visemes import OCULUS_VISEMES, RHUBARB_SHAPES
+from lipsync_2d.visemes import (
+    ANIME6_TO_ID,
+    ANIME_VOWEL_KANA,
+    ANIME_VOWELS,
+    OCULUS_VISEMES,
+    RHUBARB_SHAPES,
+    RHUBARB_TO_ANIME_VOWEL,
+)
 
 PRESTON_BLAIR_MAP: dict[str, str] = {
     "X": "rest",
@@ -22,6 +29,141 @@ PRESTON_BLAIR_MAP: dict[str, str] = {
     "G": "FV",
     "H": "L",
 }
+
+
+def cues_to_anime_vowels(cues: list[MouthCue], *, kana: bool = False) -> list[MouthCue]:
+    """Project Rhubarb cues to 6-state Japanese/anime vowels (N, a, i, u, e, o) and merge consecutive runs."""
+    out: list[MouthCue] = []
+    for c in cues:
+        base = RHUBARB_TO_ANIME_VOWEL.get(c.value, c.value if c.value in ANIME6_TO_ID else "N")
+        val = ANIME_VOWEL_KANA[base] if kana else base
+        if out and out[-1].value == val and abs(out[-1].end - c.start) <= 0.005:
+            out[-1] = MouthCue(start=out[-1].start, end=c.end, value=val)
+        else:
+            out.append(MouthCue(start=c.start, end=c.end, value=val))
+    return out
+
+
+def _decimate_linear_points(times: list[float], values: list[float], eps: float = 0.015) -> list[tuple[float, float]]:
+    """Drop redundant collinear interior samples while preserving exact endpoints and extrema."""
+    n = len(times)
+    if n <= 2:
+        return list(zip(times, values))
+    out: list[tuple[float, float]] = [(times[0], values[0])]
+    last_i = 0
+    for i in range(1, n - 1):
+        t0, v0 = times[last_i], values[last_i]
+        t2, v2 = times[i + 1], values[i + 1]
+        if t2 > t0:
+            interp = v0 + (v2 - v0) * ((times[i] - t0) / (t2 - t0))
+        else:
+            interp = v0
+        if abs(values[i] - interp) > eps or abs(values[i] - values[last_i]) > 0.25:
+            out.append((times[i], values[i]))
+            last_i = i
+    out.append((times[-1], values[-1]))
+    return out
+
+
+def _pack_cubism_linear_segments(points: list[tuple[float, float]]) -> tuple[list[float], int, int]:
+    """Pack [(t, v), ...] into Cubism motion3.json Segments array (segment id 0 = linear)."""
+    if not points:
+        return [0.0, 0.0], 0, 1
+    segs: list[float] = [round(points[0][0], 4), round(points[0][1], 4)]
+    for t, v in points[1:]:
+        segs.extend([0, round(t, 4), round(v, 4)])
+    n_segments = max(0, len(points) - 1)
+    n_points = len(points)
+    return segs, n_segments, n_points
+
+
+def export_live2d_motion3_json(
+    viseme15_probs: np.ndarray,
+    mouth_curves: np.ndarray,
+    *,
+    cues: list[MouthCue] | None = None,
+    frame_dt: float = 0.02,
+    fps: float = 30.0,
+    include_user_data: bool = True,
+) -> str:
+    """Export official Live2D Cubism 3/4/5 .motion3.json (Live2D/CubismSpecs compliant)."""
+    fps = _validate_fps(fps)
+    v15 = np.asarray(viseme15_probs, dtype=np.float32)
+    curves = np.asarray(mouth_curves, dtype=np.float32)
+    n_frames = int(min(v15.shape[0], curves.shape[0]))
+    duration = round(n_frames * frame_dt, 4) if n_frames > 0 else 0.0
+
+    if n_frames > 0:
+        times = [round(t * frame_dt, 4) for t in range(n_frames)]
+        open_y = [float(np.clip(curves[t, 0], 0.0, 1.0)) for t in range(n_frames)]
+        form = [
+            float(np.clip((float(v15[t, 11]) + float(v15[t, 12])) - float(np.clip(curves[t, 1], 0.0, 1.0)) * 0.9, -1.0, 1.0))
+            for t in range(n_frames)
+        ]
+        # Ensure exact closing point at duration
+        if duration > times[-1]:
+            times.append(duration)
+            open_y.append(open_y[-1])
+            form.append(form[-1])
+    else:
+        times = [0.0, 0.02]
+        open_y = [0.0, 0.0]
+        form = [0.0, 0.0]
+        duration = 0.02
+
+    open_pts = _decimate_linear_points(times, open_y, eps=0.015)
+    form_pts = _decimate_linear_points(times, form, eps=0.02)
+
+    seg_lipsync, cnt_ls, pts_ls = _pack_cubism_linear_segments(open_pts)
+    seg_open, cnt_op, pts_op = _pack_cubism_linear_segments(open_pts)
+    seg_form, cnt_fm, pts_fm = _pack_cubism_linear_segments(form_pts)
+
+    curve_entries = [
+        {"Target": "Model", "Id": "LipSync", "Segments": seg_lipsync},
+        {"Target": "Parameter", "Id": "ParamMouthOpenY", "Segments": seg_open},
+        {"Target": "Parameter", "Id": "ParamMouthForm", "Segments": seg_form},
+    ]
+
+    meta: dict[str, object] = {
+        "Duration": round(duration, 4),
+        "Fps": round(float(fps), 3),
+        "Loop": False,
+        "AreBeziersRestricted": True,
+        "FadeInTime": 0.0,
+        "FadeOutTime": 0.0,
+        "CurveCount": len(curve_entries),
+        "TotalSegmentCount": cnt_ls + cnt_op + cnt_fm,
+        "TotalPointCount": pts_ls + pts_op + pts_fm,
+    }
+
+    payload: dict[str, object] = {
+        "Version": 3,
+        "Meta": meta,
+        "Curves": curve_entries,
+    }
+
+    if include_user_data and cues:
+        user_data = [
+            {"Time": round(float(c.start), 4), "Value": str(c.value)}
+            for c in cues
+        ]
+        meta["UserDataCount"] = len(user_data)
+        meta["TotalUserDataSize"] = sum(len(str(u["Value"]).encode("utf-8")) for u in user_data)
+        payload["UserData"] = user_data
+
+    return json.dumps(payload, indent=2) + "\n"
+
+
+def export_psdtoolkit_lab(cues: list[MouthCue], *, use_pau: bool = True) -> str:
+    """Export AviUtl / AviUtl2 PSDToolKit .lab (100 ns HTS timestamps + a/i/u/e/o/N vowels)."""
+    anime_cues = cues_to_anime_vowels(cues, kana=False)
+    lines: list[str] = []
+    for c in anime_cues:
+        t0 = max(0, int(round(float(c.start) * 10_000_000.0)))
+        t1 = max(t0 + 1, int(round(float(c.end) * 10_000_000.0)))
+        lbl = "pau" if (use_pau and c.value == "N") else c.value
+        lines.append(f"{t0} {t1} {lbl}")
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 def _yaml_quote(value: str) -> str:
@@ -301,13 +443,18 @@ def export_moho_dat(
     cues: list[MouthCue],
     fps: float = 24.0,
     use_preston_blair: bool = False,
+    mouth_set: str = "rhubarb",
 ) -> str:
     """Format cues as a Moho / OpenToonz / Tahoma2D switch-layer .dat file."""
     fps = _validate_fps(fps)
+    effective_cues = cues_to_anime_vowels(cues, kana=False) if mouth_set == "anime" else cues
     frame_map: dict[int, str] = {}
-    for c in cues:
+    for c in effective_cues:
         frame = max(1, int(round(float(c.start) * float(fps))) + 1)
-        label = PRESTON_BLAIR_MAP.get(c.value, c.value) if use_preston_blair else c.value
+        if mouth_set == "anime":
+            label = c.value
+        else:
+            label = PRESTON_BLAIR_MAP.get(c.value, c.value) if use_preston_blair else c.value
         frame_map[frame] = label
 
     lines = ["MohoSwitch1"]
@@ -326,18 +473,26 @@ def export_after_effects_jsx(
     fps: float = 24.0,
     layer_name: str = "Mouth",
     add_markers: bool = True,
+    mouth_set: str = "rhubarb",
 ) -> str:
     """Generate a strictly ES3 Adobe After Effects ExtendScript (.jsx) applying HOLD Time Remap + markers."""
     fps = _validate_fps(fps)
-    shape_to_idx = {s: i for i, s in enumerate(RHUBARB_SHAPES)}
+    if mouth_set == "anime":
+        active_cues = cues_to_anime_vowels(cues, kana=False)
+        shape_to_idx = dict(ANIME6_TO_ID)
+        usage_hint = "// Usage: Select your 6-frame anime mouth precomp layer (frames 0..5 = N,a,i,u,e,o)"
+    else:
+        active_cues = cues
+        shape_to_idx = {s: i for i, s in enumerate(RHUBARB_SHAPES)}
+        usage_hint = "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)"
     cue_rows = [
         f"    [{round(float(c.start), 4)}, {round(float(c.end), 4)}, {shape_to_idx.get(c.value, 0)}, {json.dumps(c.value)}]"
-        for c in cues
+        for c in active_cues
     ]
     cues_js = ",\n".join(cue_rows)
     lines = [
         "// LipSync 2D - Adobe After Effects ExtendScript (ES3)",
-        "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)",
+        usage_hint,
         "// then run File -> Scripts -> Run Script File...",
         "(function () {",
         f"  var TARGET_LAYER_NAME = {json.dumps(str(layer_name))};",

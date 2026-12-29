@@ -71,10 +71,10 @@ class LipSync2DDocker(_KritaDockWidgetBase):
         audio_row.setContentsMargins(0, 0, 0, 0)
         audio_row.setSpacing(4)
         self.audio_edit = QLineEdit()
-        self.audio_edit.setPlaceholderText("WAV / MP3 / OGG")
+        self.audio_edit.setPlaceholderText("WAV / MP3 / .ustx / .svp / .ust / .lab")
         browse_btn = QToolButton()
         browse_btn.setText("…")
-        browse_btn.setToolTip("Choose audio file")
+        browse_btn.setToolTip("Choose audio or vocal-synth score file")
         browse_btn.clicked.connect(self._on_browse_audio)
         audio_row.addWidget(self.audio_edit, 1)
         audio_row.addWidget(browse_btn)
@@ -157,9 +157,9 @@ class LipSync2DDocker(_KritaDockWidgetBase):
     def _on_browse_audio(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Choose Audio",
+            "Choose Audio or Vocal Score",
             "",
-            "Audio (*.wav *.mp3 *.ogg *.flac *.m4a);;All Files (*)",
+            "Audio & Vocal Scores (*.wav *.mp3 *.ogg *.flac *.m4a *.ustx *.svp *.ust *.vsqx *.lab);;All Files (*)",
         )
         if path:
             self.audio_edit.setText(path)

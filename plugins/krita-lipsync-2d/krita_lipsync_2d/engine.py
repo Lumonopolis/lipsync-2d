@@ -864,7 +864,16 @@ def analyze_audio_file(
     denoise: str = "auto",
     weights_path: str | Path | None = None,
 ) -> tuple[list[MouthCue], float]:
-    """Run offline lip-sync using bundled C11 library (zero NumPy) or NumPy fallback."""
+    """Run offline lip-sync from audio (C11/NumPy) or vocal-synth score (.ustx/.svp/.ust/.vsqx/.lab)."""
+    p = Path(audio_path)
+    if p.suffix.lower() in {".ustx", ".svp", ".ust", ".vsqx", ".lab"}:
+        try:
+            from .core.scores import load_score_file
+        except ImportError:
+            from lipsync_2d.scores import load_score_file
+        tl = load_score_file(p)
+        return [MouthCue(c.start, c.end, c.value) for c in tl.cues], tl.duration
+
     w_path = resolve_weights_path(weights_path)
     key = str(w_path.resolve())
     lib = _load_native_lib()

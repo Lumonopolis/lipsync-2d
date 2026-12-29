@@ -78,12 +78,12 @@
           "status": "pass"
         },
         {
-          "action": "Download each of the eleven formats",
+          "action": "Download each of the twelve formats (incl. Live2D .motion3.json & AviUtl .lab)",
           "assertions": [
             "SENT filename updates",
             "G edit in cue-based formats",
             "99-frame transparent ZIP and CRC",
-            "Live2D curves and Unity animation"
+            "Cubism v3 motion3 curves and 100ns PSDToolKit lab"
           ],
           "status": "pass",
           "formats": [
@@ -94,10 +94,23 @@
             "unity",
             "godot",
             "blender",
-            "live2d",
+            "motion3",
+            "lab",
             "json",
             "tsv",
             "xml"
+          ]
+        },
+        {
+          "action": "Load OpenUtau .ustx vocal score via Load track",
+          "assertions": [
+            "Instant zero-audio cues A, D, E"
+          ],
+          "status": "pass",
+          "cues": [
+            "A",
+            "D",
+            "E"
           ]
         },
         {
@@ -208,12 +221,12 @@
           "status": "pass"
         },
         {
-          "action": "Download each of the eleven formats",
+          "action": "Download each of the twelve formats (incl. Live2D .motion3.json & AviUtl .lab)",
           "assertions": [
             "SENT filename updates",
             "G edit in cue-based formats",
             "99-frame transparent ZIP and CRC",
-            "Live2D curves and Unity animation"
+            "Cubism v3 motion3 curves and 100ns PSDToolKit lab"
           ],
           "status": "pass",
           "formats": [
@@ -224,10 +237,23 @@
             "unity",
             "godot",
             "blender",
-            "live2d",
+            "motion3",
+            "lab",
             "json",
             "tsv",
             "xml"
+          ]
+        },
+        {
+          "action": "Load OpenUtau .ustx vocal score via Load track",
+          "assertions": [
+            "Instant zero-audio cues A, D, E"
+          ],
+          "status": "pass",
+          "cues": [
+            "A",
+            "D",
+            "E"
           ]
         },
         {
@@ -302,10 +328,15 @@
       "bytes": 1876,
       "sha256": "2bd4e682a671b76ef7ad9bec1f31d7b9ed78e813ed88b68e41510bcf0345e120"
     },
-    "live2d": {
-      "file": "hello_studio_live2d.json",
-      "bytes": 57309,
-      "sha256": "ef819507f01921184d601e62ec274219e4ad4d0e6460eac08499f51eba316660"
+    "motion3": {
+      "file": "hello_studio.motion3.json",
+      "bytes": 19461,
+      "sha256": "ef7376aa49932fff0a2858e908019c5a741dadd6ffe1f84516cf577f71299358"
+    },
+    "lab": {
+      "file": "hello_studio.lab",
+      "bytes": 591,
+      "sha256": "cb269f75f8d36913de7e8e67c355327856de8fa0fac40803082fb11bbbfa7ef5"
     },
     "json": {
       "file": "hello_studio.json",
@@ -325,6 +356,12 @@
   },
   "inference": {
     "en": {
+      "file": "hello_studio.wav",
+      "cues": 34,
+      "mode": "auto",
+      "sha256": "4e30ca50ab89acb5ea0c65d308fd4e32d1eeff40c05b153a6694cee729a82e86"
+    },
+    "en-post-score": {
       "file": "hello_studio.wav",
       "cues": 34,
       "mode": "auto",
@@ -512,47 +549,51 @@
           40
         ],
         "export-png-zip": [
-          188,
+          160,
           26
         ],
         "export-ae": [
-          152,
+          174,
           26
         ],
         "export-moho": [
-          118,
+          136,
           25
         ],
         "export-spine": [
-          92,
+          88,
           25
         ],
         "export-unity": [
-          92,
+          88,
           25
         ],
         "export-godot": [
-          92,
+          88,
           25
         ],
         "export-blender": [
-          152,
+          160,
           26
         ],
-        "export-live2d": [
-          118,
+        "export-motion3": [
+          174,
+          26
+        ],
+        "export-lab": [
+          136,
           25
         ],
         "export-json": [
-          92,
+          88,
           25
         ],
         "export-tsv": [
-          92,
+          88,
           25
         ],
         "export-xml": [
-          92,
+          88,
           25
         ]
       }
@@ -729,47 +770,51 @@
           40
         ],
         "export-png-zip": [
-          188,
+          160,
           26
         ],
         "export-ae": [
-          152,
+          174,
           26
         ],
         "export-moho": [
-          118,
+          136,
           25
         ],
         "export-spine": [
-          92,
+          88,
           25
         ],
         "export-unity": [
-          92,
+          88,
           25
         ],
         "export-godot": [
-          92,
+          88,
           25
         ],
         "export-blender": [
-          152,
+          160,
           26
         ],
-        "export-live2d": [
-          118,
+        "export-motion3": [
+          174,
+          26
+        ],
+        "export-lab": [
+          136,
           25
         ],
         "export-json": [
-          92,
+          88,
           25
         ],
         "export-tsv": [
-          92,
+          88,
           25
         ],
         "export-xml": [
-          92,
+          88,
           25
         ]
       }
@@ -777,12 +822,12 @@
     "console_errors": 0,
     "page_errors": 0,
     "failed_requests": 0,
-    "exports_verified": 11
+    "exports_verified": 12
   },
   "mobile": {
     "layout": {
       "scrollWidth": 390,
-      "height": 2779,
+      "height": 2825,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],
@@ -967,7 +1012,11 @@
           322,
           46
         ],
-        "export-live2d": [
+        "export-motion3": [
+          322,
+          46
+        ],
+        "export-lab": [
           322,
           46
         ],
@@ -987,7 +1036,7 @@
     },
     "custom_layout": {
       "scrollWidth": 390,
-      "height": 2880,
+      "height": 2925,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],
@@ -1208,7 +1257,11 @@
           322,
           46
         ],
-        "export-live2d": [
+        "export-motion3": [
+          322,
+          46
+        ],
+        "export-lab": [
           322,
           46
         ],
@@ -1229,7 +1282,7 @@
     "console_errors": 0,
     "page_errors": 0,
     "failed_requests": 0,
-    "exports_verified": 11
+    "exports_verified": 12
   },
   "identical_exports_and_cues_across_viewports": true
 }

@@ -3,8 +3,10 @@ import {
   FRAME_DURATION_SEC,
   LipSyncEngine,
   RHUBARB_SHAPES,
+  isScoreFilename,
   mergeCueWithNeighbor,
   moveCueBoundary,
+  parseScoreText,
   setCueShape,
   splitCueAtTime,
   type AnalysisResult,
@@ -398,6 +400,42 @@ export function App() {
     [getAudioContext, runAnalysis, setCueState, stopPlayback],
   );
 
+  const loadScoreFileText = useCallback(
+    (text: string, name: string, track?: number | string) => {
+      stopPlayback();
+      setErrorMsg(null);
+      try {
+        const tl = parseScoreText(text, name, track);
+        const res: AnalysisResult = {
+          duration: tl.duration,
+          frames: tl.frames,
+          rhubarbCues: tl.rhubarbCues,
+          visemeCues: [],
+          inferenceMs: 0,
+          backend: "wasm",
+          denoiseStrength: 0,
+          clipSnrDb: 60,
+        };
+        audioBufferRef.current = null;
+        setAudioBuffer(null);
+        setAudioFileName(name);
+        setSelectedSampleUrl("");
+        setCurrentTime(0);
+        currentTimeRef.current = 0;
+        analysisRef.current = res;
+        setAnalysis(res);
+        setRevision((n) => n + 1);
+        setCueState(cloneCues(tl.rhubarbCues), [], []);
+        setSelectedCueIdx(null);
+        setLockedShape(null);
+        setNote(`${tl.formatName.toUpperCase()} score · ${tl.notes.length} notes · ${tl.rhubarbCues.length} cues`);
+      } catch (err) {
+        setErrorMsg(`Failed to parse score (${name}): ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    [setCueState, stopPlayback],
+  );
+
   const handleLoadSample = useCallback(
     async (url: string) => {
       const id = ++request.current;
@@ -530,14 +568,15 @@ export function App() {
   const handleSeek = useCallback(
     (timeSec: number, scrub = false) => {
       const buf = audioBufferRef.current;
-      if (!buf) return;
+      const maxDur = buf?.duration ?? analysisRef.current?.duration ?? 0;
+      if (maxDur <= 0) return;
       setLockedShape(null);
-      const clamped = Math.min(Math.max(0, timeSec), buf.duration);
+      const clamped = Math.min(Math.max(0, timeSec), maxDur);
       currentTimeRef.current = clamped;
       setCurrentTime(clamped);
-      if (isPlaying) {
+      if (isPlaying && buf) {
         void startPlaybackFrom(clamped);
-      } else if (scrub) {
+      } else if (scrub && buf) {
         playScrubGrain(clamped);
       }
     },
@@ -547,17 +586,18 @@ export function App() {
   const stepFrame = useCallback(
     (deltaFrames: number) => {
       const buf = audioBufferRef.current;
-      if (!buf) return;
+      const maxDur = buf?.duration ?? analysisRef.current?.duration ?? 0;
+      if (maxDur <= 0) return;
       stopPlayback();
       setLockedShape(null);
       const stepSec = 1 / fpsRef.current;
       const next = Math.min(
-        buf.duration,
+        maxDur,
         Math.max(0, Math.round((currentTimeRef.current + deltaFrames * stepSec) * fpsRef.current) / fpsRef.current),
       );
       currentTimeRef.current = next;
       setCurrentTime(next);
-      playScrubGrain(next);
+      if (buf) playScrubGrain(next);
     },
     [playScrubGrain, stopPlayback],
   );
@@ -875,6 +915,8 @@ export function App() {
         if (!sample) throw new Error(`Unknown sample: ${id}`);
         await handleLoadSample(sample.url);
       },
+      loadScoreText: (text: string, name: string, track?: number | string) =>
+        loadScoreFileText(text, name, track),
       setStyle: (style: VectorStyle) => setVectorStyle(style),
       setFps: (next: TimelineFps) => setFps(next),
       setDenoise: async (mode: DenoiseMode) => handleDenoiseChange(mode),
@@ -901,6 +943,7 @@ export function App() {
   }, [
     handleDenoiseChange,
     handleLoadSample,
+    loadScoreFileText,
     handleMergeSelected,
     handleMoveBoundary,
     handleRedo,
@@ -1016,25 +1059,39 @@ export function App() {
           }
           return;
         }
-        const audioFile = files[0]!;
-        void audioFile
+        const firstFile = files[0]!;
+        if (isScoreFilename(firstFile.name)) {
+          void firstFile
+            .text()
+            .then((txt) => loadScoreFileText(txt, firstFile.name))
+            .catch((err) => setErrorMsg(`Failed to read score: ${err instanceof Error ? err.message : String(err)}`));
+          return;
+        }
+        void firstFile
           .arrayBuffer()
-          .then((buf) => loadAudioArrayBuffer(buf, audioFile.name))
+          .then((buf) => loadAudioArrayBuffer(buf, firstFile.name))
           .catch((err) => setErrorMsg(`Failed to read audio: ${err instanceof Error ? err.message : String(err)}`));
       }}
     >
       <input
         id="track-file" ref={audioFileInputRef}
         type="file"
-        accept="audio/*,.wav,.mp3,.ogg,.m4a"
+        accept="audio/*,.wav,.mp3,.ogg,.m4a,.ustx,.svp,.ust,.vsqx,.lab"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) {
-            void f
-              .arrayBuffer()
-              .then((buf) => loadAudioArrayBuffer(buf, f.name))
-              .catch((err) => setErrorMsg(`Failed to read audio: ${err instanceof Error ? err.message : String(err)}`));
+            if (isScoreFilename(f.name)) {
+              void f
+                .text()
+                .then((txt) => loadScoreFileText(txt, f.name))
+                .catch((err) => setErrorMsg(`Failed to read score: ${err instanceof Error ? err.message : String(err)}`));
+            } else {
+              void f
+                .arrayBuffer()
+                .then((buf) => loadAudioArrayBuffer(buf, f.name))
+                .catch((err) => setErrorMsg(`Failed to read audio: ${err instanceof Error ? err.message : String(err)}`));
+            }
           }
           e.target.value = "";
         }}

@@ -27,9 +27,23 @@ OCULUS_VISEMES: tuple[str, ...] = (
 )
 
 RHUBARB_SHAPES: tuple[str, ...] = ("X", "A", "B", "C", "D", "E", "F", "G", "H")
+ANIME_VOWELS: tuple[str, ...] = ("N", "a", "i", "u", "e", "o")
+ANIME_VOWEL_KANA: dict[str, str] = {"N": "ん", "a": "あ", "i": "い", "u": "う", "e": "え", "o": "お"}
+RHUBARB_TO_ANIME_VOWEL: dict[str, str] = {
+    "X": "N",
+    "A": "N",
+    "B": "i",
+    "C": "e",
+    "D": "a",
+    "E": "o",
+    "F": "u",
+    "G": "u",
+    "H": "i",
+}
 
 VISEME15_TO_ID: dict[str, int] = {name: i for i, name in enumerate(OCULUS_VISEMES)}
 RHUBARB9_TO_ID: dict[str, int] = {name: i for i, name in enumerate(RHUBARB_SHAPES)}
+ANIME6_TO_ID: dict[str, int] = {name: i for i, name in enumerate(ANIME_VOWELS)}
 
 # Deterministic 15 -> 9 projection. Laterals map directly to H in IPA_TO_RHUBARB9
 # so the direct 9-class head preserves H even though Oculus collapses l into nn.

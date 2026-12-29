@@ -29,6 +29,7 @@ class LipSync2DProperties(PropertyGroup):
         items=[
             ("VSE", "VSE Strip", "Read audio from a Video Sequencer sound strip"),
             ("FILE", "Audio File", "Read audio directly from disk"),
+            ("SCORE", "Vocal Score", "Read .ustx (OpenUtau), .svp (SynthV), .ust, .vsqx, or .lab"),
         ],
         default="VSE",
     )
@@ -39,6 +40,17 @@ class LipSync2DProperties(PropertyGroup):
     audio_file: StringProperty(
         name="File",
         subtype="FILE_PATH",
+        default="",
+    )
+    score_file: StringProperty(
+        name="Score",
+        description="OpenUtau (.ustx), SynthV (.svp), UTAU (.ust), VOCALOID (.vsqx), or .lab file",
+        subtype="FILE_PATH",
+        default="",
+    )
+    score_track: StringProperty(
+        name="Track",
+        description="Optional vocal track index or name for multi-track scores",
         default="",
     )
     start_frame: IntProperty(
@@ -107,6 +119,8 @@ class LIPSYNC2D_OT_bake(Operator):
                 source_mode=props.source,
                 strip_name=strip_name,
                 audio_path=props.audio_file,
+                score_path=props.score_file,
+                score_track=props.score_track,
                 start_frame=props.start_frame,
                 target_mode=props.target,
                 gp_layer=props.gp_layer,
@@ -134,6 +148,10 @@ def _draw_main_panel(layout, context) -> None:
 
     if props.source == "VSE":
         layout.prop(props, "vse_strip", text="Strip")
+    elif props.source == "SCORE":
+        layout.prop(props, "score_file", text="Score")
+        layout.prop(props, "score_track", text="Track")
+        layout.prop(props, "start_frame", text="Start")
     else:
         layout.prop(props, "audio_file", text="File")
         layout.prop(props, "start_frame", text="Start")

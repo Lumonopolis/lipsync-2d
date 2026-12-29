@@ -13,12 +13,15 @@ import numpy as np
 
 from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_cues
 from lipsync_2d.numpy_infer import NumpyLipSyncModel, load_wav_mono_16k_np
+from lipsync_2d.scores import SCORE_EXTENSIONS, is_score_file, load_score_file
 from lipsync_2d.exporters import (
     export_after_effects_jsx,
     export_blender_py,
     export_godot_tres,
     export_live2d_json,
+    export_live2d_motion3_json,
     export_moho_dat,
+    export_psdtoolkit_lab,
     export_rhubarb_json,
     export_rhubarb_tsv,
     export_rhubarb_xml,
@@ -42,6 +45,8 @@ SUPPORTED_FORMATS: tuple[str, ...] = (
     "spine",
     "unity",
     "live2d",
+    "motion3",
+    "lab",
     "godot",
     "blender",
 )
@@ -55,9 +60,26 @@ FORMAT_EXTENSIONS: dict[str, str] = {
     "spine": "_spine.json",
     "unity": ".anim",
     "live2d": "_live2d.json",
+    "motion3": ".motion3.json",
+    "lab": ".lab",
     "godot": ".tres",
     "blender": "_blender.py",
 }
+
+
+def _emit_machine_event(enabled: bool, event_type: str, **fields: object) -> None:
+    if not enabled:
+        return
+    # Exact Rhubarb --machineReadable format parsed by OpenToonz/Tahoma2D autolipsyncpopup.cpp:
+    # { "type": "progress", "value": 0.50 } / { "type": "success" } / { "type": "failure", "reason": "..." }
+    parts = [f'"type": {json.dumps(event_type)}']
+    for k, v in fields.items():
+        if isinstance(v, float):
+            parts.append(f'{json.dumps(k)}: {v:.2f}')
+        else:
+            parts.append(f'{json.dumps(k)}: {json.dumps(v)}')
+    sys.stderr.write("{ " + ", ".join(parts) + " }\n")
+    sys.stderr.flush()
 
 
 def _softmax(logits: np.ndarray, axis: int = -1) -> np.ndarray:
@@ -156,6 +178,10 @@ def resolve_model_path(model_arg: Path | None, repo_id: str, variant: str = "fp1
     try:
         from huggingface_hub import hf_hub_download
 
+        try:
+            hf_hub_download(repo_id=repo_id, filename="config.json", repo_type="model")
+        except Exception:
+            pass
         downloaded = hf_hub_download(repo_id=repo_id, filename=filename, repo_type="model")
         return Path(downloaded)
     except Exception as exc:
@@ -175,6 +201,7 @@ def _format_output(
     duration: float,
     fps: float,
     dat_preston_blair: bool,
+    mouth_set: str = "rhubarb",
 ) -> str:
     stem = Path(sound_name).stem or "lipsync"
     if fmt == "json":
@@ -184,15 +211,19 @@ def _format_output(
     if fmt == "xml":
         return export_rhubarb_xml(cues, sound_name, duration)
     if fmt == "dat":
-        return export_moho_dat(cues, fps=fps, use_preston_blair=dat_preston_blair)
+        return export_moho_dat(cues, fps=fps, use_preston_blair=dat_preston_blair, mouth_set=mouth_set)
     if fmt == "ae":
-        return export_after_effects_jsx(cues, fps=fps)
+        return export_after_effects_jsx(cues, fps=fps, mouth_set=mouth_set)
     if fmt == "spine":
         return export_spine_json(cues, animation_name=stem)
     if fmt == "unity":
         return export_unity_anim(cues, mouth_curves=curves, fps=fps, clip_name=stem)
     if fmt == "live2d":
         return export_live2d_json(v15_probs, r9_probs, curves)
+    if fmt == "motion3":
+        return export_live2d_motion3_json(v15_probs, curves, cues=cues, fps=fps)
+    if fmt == "lab":
+        return export_psdtoolkit_lab(cues)
     if fmt == "godot":
         return export_godot_tres(cues, mouth_curves=curves, anim_name=stem)
     if fmt == "blender":
@@ -249,16 +280,20 @@ def _analyze_wav(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lipsync-2d",
-        description="Real-time multilingual 2D lip-sync and viseme generator (or 'lipsync-2d batch ...').",
+        description="Real-time multilingual 2D lip-sync and vocal-synth score converter (or 'lipsync-2d batch ...').",
     )
-    parser.add_argument("input_wav", type=Path, help="Input WAV audio file")
+    parser.add_argument(
+        "input_wav",
+        type=Path,
+        help="Input audio (.wav) or vocal-synth score (.ustx, .svp, .ust, .vsqx, .lab)",
+    )
     parser.add_argument(
         "-f",
         "--exportFormat",
         dest="export_format",
         choices=SUPPORTED_FORMATS,
         default="json",
-        help="Output format (json, tsv, xml, dat, ae, spine, unity, live2d, godot, blender)",
+        help="Output format (json, tsv, xml, dat, ae, spine, unity, live2d, motion3, lab, godot, blender)",
     )
     parser.add_argument("-o", "--output", type=Path, default=None, help="Output file path (default: stdout)")
     parser.add_argument(
@@ -288,21 +323,52 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--switch-penalty", type=float, default=1.2, help="Viterbi transition switch penalty")
     parser.add_argument("--min-duration-ms", type=float, default=40.0, help="Minimum non-plosive cue duration (ms)")
-    parser.add_argument("--fps", type=float, default=24.0, help="Target scene FPS for DAT/AE/Unity/Blender exports")
+    parser.add_argument(
+        "--fps",
+        "--datFrameRate",
+        dest="fps",
+        type=float,
+        default=24.0,
+        help="Target scene FPS for DAT/AE/Unity/Live2D/Blender exports",
+    )
     parser.add_argument(
         "--dat-preston-blair",
+        "--datUsePrestonBlair",
+        dest="dat_preston_blair",
         action="store_true",
         help="Use Preston Blair phoneme names (rest, MBP, etc, E, AI, O, U, FV, L) for Moho/OpenToonz .dat export",
     )
+    parser.add_argument(
+        "--mouth-set",
+        choices=("rhubarb", "anime"),
+        default="rhubarb",
+        help="Mouth shape preset for DAT/AE exports: rhubarb (X, A-H) or anime (N, a, i, u, e, o)",
+    )
+    parser.add_argument(
+        "--track",
+        type=str,
+        default=None,
+        help="Track index or name for multi-track vocal-synth scores (.ustx, .svp, .vsqx)",
+    )
+    parser.add_argument(
+        "--machineReadable",
+        dest="machine_readable",
+        action="store_true",
+        help="Emit Rhubarb-compatible JSON progress events on stderr (OpenToonz / Tahoma2D drop-in)",
+    )
+    # Rhubarb CLI compatibility options accepted cleanly for drop-in use in OpenToonz / Tahoma2D
+    parser.add_argument("-d", "--dialogFile", dest="dialog_file", type=Path, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--extendedShapes", dest="extended_shapes", type=str, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("-r", "--recognizer", dest="recognizer", type=str, default=None, help=argparse.SUPPRESS)
     return parser
 
 
 def build_batch_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lipsync-2d batch",
-        description="Batch-process a dialogue bank folder of WAV files with a single loaded ONNX model.",
+        description="Batch-process a folder of WAV audio and/or vocal-synth score files.",
     )
-    parser.add_argument("input_dir", type=Path, help="Input directory containing .wav dialogue files")
+    parser.add_argument("input_dir", type=Path, help="Input directory containing .wav or vocal-synth score files")
     parser.add_argument("-o", "--output-dir", type=Path, required=True, help="Output directory for exported files")
     parser.add_argument(
         "-f",
@@ -310,7 +376,7 @@ def build_batch_parser() -> argparse.ArgumentParser:
         dest="export_format",
         choices=(*SUPPORTED_FORMATS, "all"),
         default="json",
-        help="Export format or 'all' to emit every supported format per WAV",
+        help="Export format or 'all' to emit every supported format per file",
     )
     parser.add_argument("-m", "--model", type=Path, default=None, help="Path to .npz, .onnx, or .pt model")
     parser.add_argument(
@@ -322,9 +388,11 @@ def build_batch_parser() -> argparse.ArgumentParser:
     parser.add_argument("--denoise", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--switch-penalty", type=float, default=1.2)
     parser.add_argument("--min-duration-ms", type=float, default=40.0)
-    parser.add_argument("--fps", type=float, default=24.0)
-    parser.add_argument("--dat-preston-blair", action="store_true")
-    parser.add_argument("--recursive", action="store_true", help="Scan subdirectories recursively for .wav files")
+    parser.add_argument("--fps", "--datFrameRate", dest="fps", type=float, default=24.0)
+    parser.add_argument("--dat-preston-blair", "--datUsePrestonBlair", dest="dat_preston_blair", action="store_true")
+    parser.add_argument("--mouth-set", choices=("rhubarb", "anime"), default="rhubarb")
+    parser.add_argument("--track", type=str, default=None)
+    parser.add_argument("--recursive", action="store_true", help="Scan subdirectories recursively")
     return parser
 
 
@@ -337,41 +405,59 @@ def _run_batch(argv: list[str]) -> int:
 
     root_resolved = args.input_dir.resolve()
     candidates = args.input_dir.rglob("*") if args.recursive else args.input_dir.iterdir()
-    wav_files = sorted(
+    allowed_exts = {".wav", *SCORE_EXTENSIONS}
+    input_files = sorted(
         p
         for p in candidates
-        if p.is_file() and p.suffix.lower() == ".wav" and p.resolve().is_relative_to(root_resolved)
+        if p.is_file() and p.suffix.lower() in allowed_exts and p.resolve().is_relative_to(root_resolved)
     )
-    if not wav_files:
-        print(f"Error: no .wav files found in {args.input_dir}", file=sys.stderr)
+    if not input_files:
+        print(f"Error: no .wav or vocal score files found in {args.input_dir}", file=sys.stderr)
         return 2
 
     formats = list(SUPPORTED_FORMATS) if args.export_format == "all" else [args.export_format]
-    try:
-        model_path = resolve_model_path(args.model, args.repo_id, args.precision)
-        runner = _load_model_runner(model_path)
-    except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
+    needs_model = any(not is_score_file(p) for p in input_files)
+    runner = None
+    if needs_model:
+        try:
+            model_path = resolve_model_path(args.model, args.repo_id, args.precision)
+            runner = _load_model_runner(model_path)
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     report_items: list[dict[str, object]] = []
     t_batch = time.perf_counter()
     failures = 0
 
-    for wav_path in wav_files:
-        rel = wav_path.relative_to(args.input_dir)
+    for src_path in input_files:
+        rel = src_path.relative_to(args.input_dir)
         out_base_dir = args.output_dir / rel.parent
         out_base_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.perf_counter()
         try:
-            cues, v15_probs, r9_probs, curves, duration, robust = _analyze_wav(
-                runner,
-                wav_path,
-                denoise=args.denoise,
-                switch_penalty=args.switch_penalty,
-                min_duration_ms=args.min_duration_ms,
-            )
+            if is_score_file(src_path):
+                tl = load_score_file(src_path, track=args.track)
+                cues, v15_probs, r9_probs, curves, duration = (
+                    tl.cues,
+                    tl.viseme15_probs,
+                    tl.rhubarb9_probs,
+                    tl.mouth_curves,
+                    tl.duration,
+                )
+                denoise_strength = 0.0
+                clip_snr_db = 0.0
+            else:
+                cues, v15_probs, r9_probs, curves, duration, robust = _analyze_wav(
+                    runner,
+                    src_path,
+                    denoise=args.denoise,
+                    switch_penalty=args.switch_penalty,
+                    min_duration_ms=args.min_duration_ms,
+                )
+                denoise_strength = robust.denoise_strength
+                clip_snr_db = robust.clip_snr_db
             written: list[str] = []
             for fmt in formats:
                 text = _format_output(
@@ -380,12 +466,13 @@ def _run_batch(argv: list[str]) -> int:
                     v15_probs,
                     r9_probs,
                     curves,
-                    wav_path.name,
+                    src_path.name,
                     duration,
                     args.fps,
                     args.dat_preston_blair,
+                    mouth_set=args.mouth_set,
                 )
-                out_path = out_base_dir / f"{wav_path.stem}{FORMAT_EXTENSIONS[fmt]}"
+                out_path = out_base_dir / f"{src_path.stem}{FORMAT_EXTENSIONS[fmt]}"
                 out_path.write_text(text, encoding="utf-8")
                 written.append(str(out_path.relative_to(args.output_dir)))
             report_items.append(
@@ -394,8 +481,8 @@ def _run_batch(argv: list[str]) -> int:
                     "status": "ok",
                     "duration_s": round(duration, 4),
                     "cues": len(cues),
-                    "denoise_strength": round(robust.denoise_strength, 3),
-                    "clip_snr_db": round(robust.clip_snr_db, 2),
+                    "denoise_strength": round(denoise_strength, 3),
+                    "clip_snr_db": round(clip_snr_db, 2),
                     "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                     "outputs": written,
                 }
@@ -410,8 +497,8 @@ def _run_batch(argv: list[str]) -> int:
         "formats": formats,
         "denoise": args.denoise,
         "fps": args.fps,
-        "total_files": len(wav_files),
-        "succeeded": len(wav_files) - failures,
+        "total_files": len(input_files),
+        "succeeded": len(input_files) - failures,
         "failed": failures,
         "total_elapsed_ms": round((time.perf_counter() - t_batch) * 1000.0, 2),
         "files": report_items,
@@ -429,19 +516,36 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(raw_argv)
 
     if not args.input_wav.exists():
-        print(f"Error: input audio not found: {args.input_wav}", file=sys.stderr)
+        msg = f"Input file not found: {args.input_wav}"
+        _emit_machine_event(args.machine_readable, "failure", reason=msg)
+        if not args.machine_readable:
+            print(f"Error: {msg}", file=sys.stderr)
         return 2
 
     try:
-        model_path = resolve_model_path(args.model, args.repo_id, args.precision)
-        runner = _load_model_runner(model_path)
-        cues, v15_probs, r9_probs, curves, duration, _ = _analyze_wav(
-            runner,
-            args.input_wav,
-            denoise=args.denoise,
-            switch_penalty=args.switch_penalty,
-            min_duration_ms=args.min_duration_ms,
-        )
+        _emit_machine_event(args.machine_readable, "progress", value=0.0)
+        if is_score_file(args.input_wav):
+            tl = load_score_file(args.input_wav, track=args.track)
+            _emit_machine_event(args.machine_readable, "progress", value=0.6)
+            cues, v15_probs, r9_probs, curves, duration = (
+                tl.cues,
+                tl.viseme15_probs,
+                tl.rhubarb9_probs,
+                tl.mouth_curves,
+                tl.duration,
+            )
+        else:
+            model_path = resolve_model_path(args.model, args.repo_id, args.precision)
+            runner = _load_model_runner(model_path)
+            _emit_machine_event(args.machine_readable, "progress", value=0.25)
+            cues, v15_probs, r9_probs, curves, duration, _ = _analyze_wav(
+                runner,
+                args.input_wav,
+                denoise=args.denoise,
+                switch_penalty=args.switch_penalty,
+                min_duration_ms=args.min_duration_ms,
+            )
+            _emit_machine_event(args.machine_readable, "progress", value=0.85)
         text = _format_output(
             args.export_format,
             cues,
@@ -452,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
             duration,
             args.fps,
             args.dat_preston_blair,
+            mouth_set=args.mouth_set,
         )
 
         if args.output is not None:
@@ -459,8 +564,12 @@ def main(argv: list[str] | None = None) -> int:
             args.output.write_text(text, encoding="utf-8")
         else:
             sys.stdout.write(text)
+        _emit_machine_event(args.machine_readable, "progress", value=1.0)
+        _emit_machine_event(args.machine_readable, "success")
     except Exception as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        _emit_machine_event(args.machine_readable, "failure", reason=str(exc))
+        if not args.machine_readable:
+            print(f"Error: {exc}", file=sys.stderr)
         return 1
     return 0
 

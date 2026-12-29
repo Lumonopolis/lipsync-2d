@@ -23,8 +23,8 @@ sys.path.insert(0, str(REPO_ROOT / "python"))
 
 from lipsync_2d.numpy_infer import export_npz_weights
 
-CORE_FILES = ("visemes.py", "features.py", "decode.py", "numpy_infer.py")
-VERSION = "0.4.0"
+CORE_FILES = ("visemes.py", "features.py", "decode.py", "numpy_infer.py", "scores.py")
+VERSION = "0.5.0"
 
 
 def _resolve_or_build_npz(weights_arg: Path | None, repo_id: str, cache_dir: Path) -> Path:

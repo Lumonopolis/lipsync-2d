@@ -10,11 +10,15 @@ from typing import Any
 import numpy as np
 
 from .core_bridge import (
+    ANIME_VOWELS,
     AnalysisResult,
     OCULUS_VISEMES,
     RHUBARB_SHAPES,
+    RHUBARB_TO_ANIME_VOWEL,
     analyze_audio_np,
     get_model,
+    is_score_file,
+    load_score_file,
     load_wav_mono_16k_np,
 )
 
@@ -330,13 +334,26 @@ def bake_shape_keys(
         raise ValueError(f"Object {obj.name!r} has no Shape Keys.")
     blocks = shape_keys.key_blocks
 
-    # Match viseme_X..H first, falling back to mouth_X..H if present
+    # Match viseme_X..H / mouth_X..H first, then anime 5-vowel (viseme_a..o / mouth_a..o / あ..お)
     rhubarb_blocks: dict[str, Any] = {}
+    anime_blocks: dict[str, Any] = {}
     for prefix in ("viseme_", "mouth_"):
         found = {s: blocks[f"{prefix}{s}"] for s in RHUBARB_SHAPES if f"{prefix}{s}" in blocks}
         if found:
             rhubarb_blocks = found
             break
+    if not rhubarb_blocks:
+        kana_names = {"N": "ん", "a": "あ", "i": "い", "u": "う", "e": "え", "o": "お"}
+        for prefix in ("viseme_", "mouth_", ""):
+            found_a = {}
+            for v in ANIME_VOWELS:
+                if f"{prefix}{v}" in blocks:
+                    found_a[v] = blocks[f"{prefix}{v}"]
+                elif prefix == "" and kana_names[v] in blocks:
+                    found_a[v] = blocks[kana_names[v]]
+            if len(found_a) >= 2:
+                anime_blocks = found_a
+                break
 
     oculus_blocks = {name: blocks[name] for name in OCULUS_VISEMES if name in blocks} if include_curves else {}
     curve_blocks = (
@@ -345,9 +362,9 @@ def bake_shape_keys(
         else {}
     )
 
-    if not rhubarb_blocks and not oculus_blocks and not curve_blocks:
+    if not rhubarb_blocks and not anime_blocks and not oculus_blocks and not curve_blocks:
         raise ValueError(
-            "No matching Shape Keys found. Name keys 'viseme_X'..'viseme_H' (or Oculus 'sil'..'ou' / 'jaw_open')."
+            "No matching Shape Keys found. Name keys 'viseme_X'..'viseme_H', 'mouth_a'..'mouth_o' (or あ..お), or Oculus 'sil'..'ou'."
         )
 
     keys = _dedupe_frame_cues(result, fps, start_frame)
@@ -356,7 +373,7 @@ def bake_shape_keys(
 
     clear_paths = {
         f'key_blocks["{_rna_escape(kb.name)}"].value'
-        for kb in (*rhubarb_blocks.values(), *oculus_blocks.values(), *curve_blocks.values())
+        for kb in (*rhubarb_blocks.values(), *anime_blocks.values(), *oculus_blocks.values(), *curve_blocks.values())
     }
     _clear_fcurve_range(shape_keys, clear_paths, start_frame, max_frame)
 
@@ -368,6 +385,15 @@ def bake_shape_keys(
                 kb.keyframe_insert(data_path="value", frame=frame)
         rhubarb_paths = {f'key_blocks["{_rna_escape(kb.name)}"].value' for kb in rhubarb_blocks.values()}
         _set_fcurve_interpolation(shape_keys, rhubarb_paths, "LINEAR" if smooth else "CONSTANT", start_frame, max_frame)
+        count = len(keys)
+    elif anime_blocks and keys:
+        for frame, active_shape in keys:
+            active_vowel = RHUBARB_TO_ANIME_VOWEL.get(active_shape, "N")
+            for vowel, kb in anime_blocks.items():
+                kb.value = 1.0 if vowel == active_vowel else 0.0
+                kb.keyframe_insert(data_path="value", frame=frame)
+        anime_paths = {f'key_blocks["{_rna_escape(kb.name)}"].value' for kb in anime_blocks.values()}
+        _set_fcurve_interpolation(shape_keys, anime_paths, "LINEAR" if smooth else "CONSTANT", start_frame, max_frame)
         count = len(keys)
 
     if (oculus_blocks or curve_blocks) and result.mouth_curves.shape[0] > 0:
@@ -397,6 +423,8 @@ def run_bake(
     source_mode: str,
     strip_name: str = "",
     audio_path: str = "",
+    score_path: str = "",
+    score_track: str = "",
     start_frame: int = 1,
     target_mode: str = "AUTO",
     gp_layer: str = "",
@@ -415,21 +443,50 @@ def run_bake(
         raise ValueError("Select a Grease Pencil, Mesh, or Armature object first.")
 
     fps = get_scene_fps(scene)
-    if source_mode == "VSE":
+    if source_mode == "SCORE":
+        raw_score = score_path.strip() or audio_path.strip()
+        if not raw_score:
+            raise ValueError("Choose a vocal score file (.ustx, .svp, .ust, .vsqx, .lab) first.")
+        resolved = bpy.path.abspath(raw_score)
+        tl = load_score_file(resolved, track=score_track.strip() or None)
+        result = AnalysisResult(
+            cues=tl.cues,
+            viseme15_probs=tl.viseme15_probs,
+            rhubarb9_probs=tl.rhubarb9_probs,
+            mouth_curves=tl.mouth_curves,
+            duration=tl.duration,
+            denoise_strength=0.0,
+            clip_snr_db=60.0,
+        )
+        eff_start = int(start_frame)
+    elif source_mode == "VSE":
         strips = get_vse_sound_strips(scene)
         strip = next((s for s in strips if s.name == strip_name), None) if strip_name else (strips[0] if strips else None)
         if strip is None:
             raise ValueError("Add a sound strip in the Video Sequencer or switch Source to Audio File.")
         wav, dur, eff_start = load_audio_from_vse_strip(scene, strip)
+        model = get_model(weights_path)
+        result = analyze_audio_np(model, wav, dur, denoise=denoise)  # type: ignore[arg-type]
     else:
         if not audio_path.strip():
-            raise ValueError("Choose an audio file first.")
+            raise ValueError("Choose an audio or vocal score file first.")
         resolved = bpy.path.abspath(audio_path)
-        wav, dur = decode_audio_file_16k(resolved)
         eff_start = int(start_frame)
-
-    model = get_model(weights_path)
-    result = analyze_audio_np(model, wav, dur, denoise=denoise)  # type: ignore[arg-type]
+        if is_score_file(resolved):
+            tl = load_score_file(resolved, track=score_track.strip() or None)
+            result = AnalysisResult(
+                cues=tl.cues,
+                viseme15_probs=tl.viseme15_probs,
+                rhubarb9_probs=tl.rhubarb9_probs,
+                mouth_curves=tl.mouth_curves,
+                duration=tl.duration,
+                denoise_strength=0.0,
+                clip_snr_db=60.0,
+            )
+        else:
+            wav, dur = decode_audio_file_16k(resolved)
+            model = get_model(weights_path)
+            result = analyze_audio_np(model, wav, dur, denoise=denoise)  # type: ignore[arg-type]
 
     resolved_target = target_mode
     if resolved_target == "AUTO":

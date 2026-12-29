@@ -15,7 +15,8 @@ try:
         load_wav_mono_16k_np,
         resample_audio_np,
     )
-    from .core.visemes import OCULUS_VISEMES, RHUBARB_SHAPES
+    from .core.scores import is_score_file, load_score_file
+    from .core.visemes import ANIME_VOWELS, OCULUS_VISEMES, RHUBARB_SHAPES, RHUBARB_TO_ANIME_VOWEL
 except ImportError:
     from lipsync_2d.numpy_infer import (
         AnalysisResult,
@@ -25,7 +26,8 @@ except ImportError:
         load_wav_mono_16k_np,
         resample_audio_np,
     )
-    from lipsync_2d.visemes import OCULUS_VISEMES, RHUBARB_SHAPES
+    from lipsync_2d.scores import is_score_file, load_score_file
+    from lipsync_2d.visemes import ANIME_VOWELS, OCULUS_VISEMES, RHUBARB_SHAPES, RHUBARB_TO_ANIME_VOWEL
 
 _MODEL_CACHE: dict[str, NumpyLipSyncModel] = {}
 
@@ -69,14 +71,18 @@ def clear_model_cache() -> None:
 
 
 __all__ = [
+    "ANIME_VOWELS",
     "AnalysisResult",
     "NumpyLipSyncModel",
     "OCULUS_VISEMES",
     "RHUBARB_SHAPES",
+    "RHUBARB_TO_ANIME_VOWEL",
     "analyze_audio_np",
     "analyze_wav_np",
     "clear_model_cache",
     "get_model",
+    "is_score_file",
+    "load_score_file",
     "load_wav_mono_16k_np",
     "resample_audio_np",
     "resolve_weights_path",

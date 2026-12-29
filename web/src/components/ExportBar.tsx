@@ -3,8 +3,9 @@ import {
   toAfterEffectsJsx,
   toBlenderPython,
   toGodotTres,
-  toLive2DJson,
+  toLive2DMotion3Json,
   toMohoDat,
+  toPsdToolkitLab,
   toRhubarbJson,
   toRhubarbTsv,
   toRhubarbXml,
@@ -57,7 +58,8 @@ export function ExportBar({
     { key: "unity", label: "Unity", title: "Unity AnimationClip (.anim)", file: `${baseName}.anim`, save: (file: string) => downloadText(file, toUnityAnim(cues, frames, fps, baseName), "text/yaml") },
     { key: "godot", label: "Godot", title: "Godot 4 .tres", file: `${baseName}.tres`, save: (file: string) => downloadText(file, toGodotTres(cues, duration), "text/plain") },
     { key: "blender", label: "Blender", title: "Blender 5 .py", file: `${baseName}_blender.py`, save: (file: string) => downloadText(file, toBlenderPython(cues, fps), "text/x-python;charset=utf-8") },
-    { key: "live2d", label: "Live2D", title: "Live2D JSON", file: `${baseName}_live2d.json`, save: (file: string) => downloadText(file, toLive2DJson(frames, 50), "application/json") },
+    { key: "motion3", label: "Live2D .motion3", title: "Live2D Cubism 3/4/5 .motion3.json", file: `${baseName}.motion3.json`, save: (file: string) => downloadText(file, toLive2DMotion3Json(frames, cues, fps), "application/json") },
+    { key: "lab", label: "AviUtl .lab", title: "AviUtl2 / PSDToolKit 5-vowel .lab", file: `${baseName}.lab`, save: (file: string) => downloadText(file, toPsdToolkitLab(cues), "text/plain") },
     { key: "json", label: "JSON", title: "Rhubarb JSON", file: `${baseName}.json`, save: (file: string) => downloadText(file, toRhubarbJson(cues, duration, soundFile), "application/json") },
     { key: "tsv", label: "TSV", title: "Rhubarb TSV", file: `${baseName}.tsv`, save: (file: string) => downloadText(file, toRhubarbTsv(cues), "text/tab-separated-values") },
     { key: "xml", label: "XML", title: "Rhubarb XML", file: `${baseName}.xml`, save: (file: string) => downloadText(file, toRhubarbXml(cues, duration, soundFile), "application/xml") },
@@ -88,7 +90,7 @@ export function ExportBar({
         </button>
         {formats.map(({ key, label, title, file, save }) => (
           <button key={key} data-export={key} className={sent.key === key ? "box on" : "box"}
-            title={title} disabled={key === "live2d" ? !frames.length : !hasCues}
+            title={title} disabled={(key === "live2d" || key === "motion3") ? !frames.length : !hasCues}
             onClick={() => { save(file); setSent({ key, file }); }}>
             <i/>{label}
           </button>

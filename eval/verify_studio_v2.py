@@ -147,7 +147,8 @@ def drag(page: Page, selector: str, dx: float, dy: float, mobile: bool, x_frac: 
 def verify_exports(page: Page, activate) -> dict:
     exports = {}
     types = {"png-zip": ".zip", "ae": ".jsx", "moho": ".dat", "spine": ".json", "unity": ".anim",
-             "godot": ".tres", "blender": ".py", "live2d": ".json", "json": ".json", "tsv": ".tsv", "xml": ".xml"}
+             "godot": ".tres", "blender": ".py", "motion3": ".motion3.json", "lab": ".lab",
+             "json": ".json", "tsv": ".tsv", "xml": ".xml"}
     edit = {"start": .48, "end": .58, "value": "G"}
     for key, ext in types.items():
         with page.expect_download(timeout=60_000) as event:
@@ -187,9 +188,14 @@ def verify_exports(page: Page, activate) -> dict:
             assert '[gd_resource type="Animation"' in txt and '"values": ["X", "D", "G", "D"' in txt
         elif key == "blender":
             assert "import bpy" in txt and '(13, 7, "G")' in txt
-        elif key == "live2d":
+        elif key == "motion3":
             motion = json.loads(txt)
-            assert motion["frameCount"] == len(motion["parameters"]["ParamMouthOpenY"]) == 204
+            assert motion["Version"] == 3 and motion["Meta"]["CurveCount"] == 3
+            assert [c["Id"] for c in motion["Curves"]] == ["LipSync", "ParamMouthOpenY", "ParamMouthForm"]
+            assert motion["UserData"][2] == {"Time": 0.48, "Value": "G"}
+        elif key == "lab":
+            lines = [ln for ln in txt.strip().splitlines() if ln.strip()]
+            assert lines[0].endswith(" pau") and any(ln.endswith(" u") for ln in lines)
         elif key == "json":
             assert json.loads(txt)["mouthCues"][2] == edit
         elif key == "tsv":
@@ -395,10 +401,26 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     record("Load base character, individual X sprite, then nine-mouth PNG strip",
            "Custom name hero_char", "Individual sprite replaced", "64 px cells decoded")
     exports = verify_exports(page, activate)
-    record("Download each of the eleven formats", "SENT filename updates", "G edit in cue-based formats",
-           "99-frame transparent ZIP and CRC", "Live2D curves and Unity animation", formats=list(exports))
+    record("Download each of the twelve formats (incl. Live2D .motion3.json & AviUtl .lab)", "SENT filename updates", "G edit in cue-based formats",
+           "99-frame transparent ZIP and CRC", "Cubism v3 motion3 curves and 100ns PSDToolKit lab", formats=list(exports))
 
-    activate("#reset")
+    # Exercise vocal-synth .ustx score upload directly through Load track -> instant cues & export
+    ustx_file = directory / "miku_chorus.ustx"
+    ustx_file.write_text(
+        "name: Miku\nresolution: 480\ntempos:\n  - position: 0\n    bpm: 120\n"
+        "voice_parts:\n  - name: Lead\n    track_no: 0\n    position: 0\n    notes:\n"
+        '      - position: 0\n        duration: 480\n        lyric: "ま"\n'
+        '      - position: 480\n        duration: 480\n        lyric: "お"\n',
+        encoding="utf-8",
+    )
+    upload("#load", "track-file", ustx_file)
+    score_state = state("s.audioFileName==='miku_chorus.ustx' && s.cuesCount===3")
+    assert [c["value"] for c in score_state["cues"]] == ["A", "D", "E"], score_state["cues"]
+    record("Load OpenUtau .ustx vocal score via Load track", "Instant zero-audio cues A, D, E",
+           cues=[c["value"] for c in score_state["cues"]])
+
+    activate("[data-sample=en]")
+    read("en-post-score", "hello_studio.wav")
     state("!s.isEdited")
     for mode in ("on", "off", "auto"):
         activate(f"[data-noise={mode}]")
