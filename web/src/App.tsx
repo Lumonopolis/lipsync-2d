@@ -1220,8 +1220,8 @@ export function App() {
           <div className="hdr"><span className="lg">Mouth</span>
             <button className="box" data-mouth-set="rhubarb" aria-pressed={mouthSet === "rhubarb"}
               onClick={() => handleMouthSetChange("rhubarb")}><i/>9-Rhubarb</button>
-            <button className="box" data-mouth-set="anime" aria-pressed={mouthSet === "anime"}
-              onClick={() => handleMouthSetChange("anime")}><i/>あいうえお</button>
+            <button className="box kana-opt" data-mouth-set="anime" aria-pressed={mouthSet === "anime"}
+              onClick={() => handleMouthSetChange("anime")}><i/><span>あいうえお</span></button>
           </div>
           <div className="hdr"><span className="lg">FPS</span>
             {([12,24,30] as const).map(f => <button key={f} className="box" data-fps={f}
@@ -1247,7 +1247,7 @@ export function App() {
       </section>
       <Curves curves={activeFrame?.mouthCurves}/>
       <ExportBar cues={editedCues} frames={analysis?.frames ?? []} duration={duration} fps={fps}
-        mouthSet={mouthSet} soundFile={audioFileName} onExportPngZip={handleExportPngZip}/>
+        mouthSet={mouthSet} soundFile={audioFileName} revision={revision} onExportPngZip={handleExportPngZip}/>
     </div>
   );
 }

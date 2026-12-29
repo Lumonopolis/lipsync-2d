@@ -442,18 +442,24 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     state("s.vectorStyle==='indie'")
     activate("[data-sample=sing]")
     read("sing", "sing_ja_demo.wav")
+    assert page.locator("#sent").count() == 0, "DELIVER SENT receipt must clear on scene switch"
+    assert page.inner_text("#notes").strip() == "", f"NOTES must clear on scene switch, got: {page.inner_text('#notes')!r}"
     activate("[data-mouth-set=anime]")
     state("s.mouthSet==='anime' && s.cuesCount>0")
     assert page.locator("#chart button").count() == 6, "Anime mode should show 6 kana flashcards"
     kana_texts = page.locator("#chart .letter.kana").all_text_contents()
     assert kana_texts == ["ん", "あ", "い", "う", "え", "お"], kana_texts
     if not mobile:
+        sing_footer = page.inner_text("#sheet footer")
+        m_sing_lat = _re.search(r"([0-9.]+)\s*ms/frame", sing_footer)
+        assert m_sing_lat and float(m_sing_lat.group(1)) <= 0.70, f"SING expected <=0.70 ms/frame, got: {sing_footer}"
         capture("-anime-sing", full=False)
     activate("[data-mouth-set=rhubarb]")
     state("s.mouthSet==='rhubarb'")
     assert page.locator("#chart button").count() == 9
     record("Load CC-BY Japanese UTAU singing demo and toggle あいうえお 5-vowel anime mode",
-           "6 Japanese kana flashcards rendered", "Exposure sheet flipped to anime vowels and restored")
+           "DELIVER SENT and NOTES cleared on scene switch", "6 Japanese kana flashcards rendered",
+           "SING <=0.70 ms/frame on desktop", "Exposure sheet flipped to anime vowels and restored")
 
     activate("[data-sample=en]")
     read("en-post-score", "hello_studio.wav")

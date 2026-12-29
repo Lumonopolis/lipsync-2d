@@ -354,6 +354,32 @@ static void gemm_nt_bias_simd(
 static void layer_norm_inplace(float *x, const float *w, const float *b, int T, int C) {
     for (int t = 0; t < T; ++t) {
         float *row = x + (size_t)t * C;
+#if defined(__wasm_simd128__)
+        v128_t vsum = wasm_f32x4_splat(0.0f);
+        int c = 0;
+        for (; c + 3 < C; c += 4) vsum = wasm_f32x4_add(vsum, wasm_v128_load(row + c));
+        float sum = hsum4(vsum);
+        for (; c < C; ++c) sum += row[c];
+        float mean = sum / (float)C;
+        v128_t vmean = wasm_f32x4_splat(mean);
+        v128_t vvar = wasm_f32x4_splat(0.0f);
+        c = 0;
+        for (; c + 3 < C; c += 4) {
+            v128_t d = wasm_f32x4_sub(wasm_v128_load(row + c), vmean);
+            vvar = wasm_f32x4_add(vvar, wasm_f32x4_mul(d, d));
+        }
+        float var_sum = hsum4(vvar);
+        for (; c < C; ++c) { float d = row[c] - mean; var_sum += d * d; }
+        v128_t vinv = wasm_f32x4_splat(1.0f / fast_sqrtf(var_sum / (float)C + LN_EPS));
+        c = 0;
+        for (; c + 3 < C; c += 4) {
+            v128_t v = wasm_f32x4_sub(wasm_v128_load(row + c), vmean);
+            v = wasm_f32x4_mul(wasm_f32x4_mul(v, vinv), wasm_v128_load(w + c));
+            wasm_v128_store(row + c, wasm_f32x4_add(v, wasm_v128_load(b + c)));
+        }
+        float inv_std = 1.0f / fast_sqrtf(var_sum / (float)C + LN_EPS);
+        for (; c < C; ++c) row[c] = (row[c] - mean) * inv_std * w[c] + b[c];
+#else
         float sum = 0.0f;
         for (int c = 0; c < C; ++c) sum += row[c];
         float mean = sum / (float)C;
@@ -366,12 +392,59 @@ static void layer_norm_inplace(float *x, const float *w, const float *b, int T, 
         for (int c = 0; c < C; ++c) {
             row[c] = (row[c] - mean) * inv_std * w[c] + b[c];
         }
+#endif
     }
 }
 
+#if defined(__wasm_simd128__)
+static inline v128_t fast_exp4(v128_t x) {
+    x = wasm_f32x4_pmax(wasm_f32x4_pmin(x, wasm_f32x4_splat(80.0f)), wasm_f32x4_splat(-80.0f));
+    v128_t kf = wasm_f32x4_mul(x, wasm_f32x4_splat(1.4426950408889634f));
+    v128_t k_round = wasm_f32x4_nearest(kf);
+    v128_t r = wasm_f32x4_sub(wasm_f32x4_sub(x, wasm_f32x4_mul(k_round, wasm_f32x4_splat(0.693359375f))),
+                              wasm_f32x4_mul(k_round, wasm_f32x4_splat(-2.12194440e-4f)));
+    v128_t p = wasm_f32x4_add(wasm_f32x4_splat(0.041666668f), wasm_f32x4_mul(r, wasm_f32x4_splat(0.008333334f)));
+    p = wasm_f32x4_add(wasm_f32x4_splat(0.16666667f), wasm_f32x4_mul(r, p));
+    p = wasm_f32x4_add(wasm_f32x4_splat(0.5f), wasm_f32x4_mul(r, p));
+    p = wasm_f32x4_add(wasm_f32x4_splat(1.0f), wasm_f32x4_mul(r, p));
+    p = wasm_f32x4_add(wasm_f32x4_splat(1.0f), wasm_f32x4_mul(r, p));
+    v128_t ki = wasm_i32x4_add(wasm_i32x4_trunc_sat_f32x4(k_round), wasm_i32x4_splat(127));
+    v128_t sc = wasm_i32x4_shl(ki, 23);
+    return wasm_f32x4_mul(p, sc);
+}
+#endif
+
 static void gelu_inplace(float *x, size_t n) {
     const float inv_sqrt2 = 0.7071067811865476f;
-    for (size_t i = 0; i < n; ++i) {
+    size_t i = 0;
+#if defined(__wasm_simd128__)
+    v128_t v_isq2 = wasm_f32x4_splat(inv_sqrt2);
+    v128_t v_one = wasm_f32x4_splat(1.0f);
+    v128_t v_half = wasm_f32x4_splat(0.5f);
+    v128_t v_p = wasm_f32x4_splat(0.3275911f);
+    v128_t v_a1 = wasm_f32x4_splat(0.254829592f);
+    v128_t v_a2 = wasm_f32x4_splat(-0.284496736f);
+    v128_t v_a3 = wasm_f32x4_splat(1.421413741f);
+    v128_t v_a4 = wasm_f32x4_splat(-1.453152027f);
+    v128_t v_a5 = wasm_f32x4_splat(1.061405429f);
+    v128_t sign_mask = wasm_i32x4_splat((int32_t)0x80000000u);
+    for (; i + 3 < n; i += 4) {
+        v128_t v = wasm_v128_load(x + i);
+        v128_t z = wasm_f32x4_mul(v, v_isq2);
+        v128_t az = wasm_f32x4_abs(z);
+        v128_t t = wasm_f32x4_div(v_one, wasm_f32x4_add(v_one, wasm_f32x4_mul(v_p, az)));
+        v128_t poly = wasm_f32x4_add(v_a4, wasm_f32x4_mul(t, v_a5));
+        poly = wasm_f32x4_add(v_a3, wasm_f32x4_mul(t, poly));
+        poly = wasm_f32x4_add(v_a2, wasm_f32x4_mul(t, poly));
+        poly = wasm_f32x4_add(v_a1, wasm_f32x4_mul(t, poly));
+        poly = wasm_f32x4_mul(t, poly);
+        v128_t erf_abs = wasm_f32x4_sub(v_one, wasm_f32x4_mul(poly, fast_exp4(wasm_f32x4_neg(wasm_f32x4_mul(az, az)))));
+        v128_t erf_v = wasm_v128_or(erf_abs, wasm_v128_and(z, sign_mask));
+        v128_t out = wasm_f32x4_mul(wasm_f32x4_mul(v_half, v), wasm_f32x4_add(v_one, erf_v));
+        wasm_v128_store(x + i, out);
+    }
+#endif
+    for (; i < n; ++i) {
         float v = x[i];
         x[i] = 0.5f * v * (1.0f + fast_erff(v * inv_sqrt2));
     }

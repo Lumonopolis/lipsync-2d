@@ -116,7 +116,9 @@
         {
           "action": "Load CC-BY Japanese UTAU singing demo and toggle \u3042\u3044\u3046\u3048\u304a 5-vowel anime mode",
           "assertions": [
+            "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
+            "SING <=0.70 ms/frame on desktop",
             "Exposure sheet flipped to anime vowels and restored"
           ],
           "status": "pass"
@@ -268,7 +270,9 @@
         {
           "action": "Load CC-BY Japanese UTAU singing demo and toggle \u3042\u3044\u3046\u3048\u304a 5-vowel anime mode",
           "assertions": [
+            "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
+            "SING <=0.70 ms/frame on desktop",
             "Exposure sheet flipped to anime vowels and restored"
           ],
           "status": "pass"
@@ -528,7 +532,7 @@
           23
         ],
         "mouthSet-anime": [
-          101,
+          78,
           23
         ],
         "fps-12": [
@@ -761,7 +765,7 @@
           23
         ],
         "mouthSet-anime": [
-          101,
+          78,
           23
         ],
         "fps-12": [
@@ -972,7 +976,7 @@
           44
         ],
         "mouthSet-anime": [
-          86,
+          78,
           44
         ],
         "fps-12": [
@@ -1229,7 +1233,7 @@
           44
         ],
         "mouthSet-anime": [
-          86,
+          78,
           44
         ],
         "fps-12": [

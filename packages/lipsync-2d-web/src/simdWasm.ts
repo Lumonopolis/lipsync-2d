@@ -83,9 +83,9 @@ export class SimdWasmRunner {
       throw new Error(`lipsync2d SIMD WASM failed to load .ls2d weights (code ${rc})`);
     }
     this.ioBase = ex.ls2d_get_io_ptr();
-    // Tiny 4-frame warmup triggers V8 Liftoff->TurboFan tier-up before the first real clip
-    const warmMel = new Float32Array(8 * N_MELS);
-    this.forwardOffline(warmMel, 8);
+    // 16-frame warmup triggers V8 Liftoff->TurboFan tier-up before the first real clip
+    const warmMel = new Float32Array(32 * N_MELS);
+    this.forwardOffline(warmMel, 32);
     ex.ls2d_stream_reset();
   }
 

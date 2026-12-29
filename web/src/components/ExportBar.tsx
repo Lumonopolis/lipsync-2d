@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   toAfterEffectsJsx,
   toBlenderPython,
@@ -24,6 +24,7 @@ interface ExportBarProps {
   fps: TimelineFps;
   mouthSet?: "rhubarb" | "anime";
   soundFile: string;
+  revision?: number;
   onExportPngZip: () => Promise<string | undefined>;
 }
 
@@ -46,6 +47,7 @@ export function ExportBar({
   fps,
   mouthSet = "rhubarb",
   soundFile,
+  revision = 0,
   onExportPngZip,
 }: ExportBarProps) {
   const [exportingZip, setExportingZip] = useState(false);
@@ -53,6 +55,9 @@ export function ExportBar({
   const baseName = soundFile.replace(/\.[^/.]+$/, "") || "lipsync";
 
   const [sent, setSent] = useState({ key: "", file: "" });
+  useEffect(() => {
+    setSent({ key: "", file: "" });
+  }, [soundFile, revision]);
   const formats = [
     { key: "ae", label: "AE .jsx", title: "After Effects ExtendScript (.jsx)", file: `${baseName}_ae.jsx`, save: (file: string) => downloadText(file, toAfterEffectsJsx(cues, fps, "Mouth", true, mouthSet), "application/javascript") },
     { key: "moho", label: "Moho .dat", title: "Moho / OpenToonz (.dat)", file: `${baseName}.dat`, save: (file: string) => downloadText(file, toMohoDat(cues, fps, false, mouthSet), "text/plain") },
