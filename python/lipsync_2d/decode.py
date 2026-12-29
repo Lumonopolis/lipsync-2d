@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .visemes import RHUBARB_SHAPES
+from .visemes import ANIME_VOWEL_KANA, ANIME_VOWELS, RHUBARB_SHAPES, viseme15_probs_to_anime6
 
 
 @dataclass(frozen=True)
@@ -254,3 +254,40 @@ def decode_cues(
         )
     )
     return cues
+
+
+def decode_anime_cues(
+    viseme15_probs: np.ndarray,
+    *,
+    kana: bool = False,
+    frame_dt: float = 0.02,
+    switch_penalty: float = 1.2,
+    min_duration_ms: float = 40.0,
+    sil_enter_prob: float = 0.65,
+    sil_exit_prob: float = 0.45,
+    audio_rms_db: np.ndarray | None = None,
+    rms_silence_db: float = -52.0,
+    hard_non_speech: np.ndarray | None = None,
+    denoise_strength: float = 0.0,
+    total_duration: float | None = None,
+) -> list[MouthCue]:
+    """Decode 6-state Japanese/anime vowels (N, a, i, u, e, o) directly from 15-class Oculus probabilities."""
+    p6 = viseme15_probs_to_anime6(viseme15_probs)
+    labels = tuple(ANIME_VOWEL_KANA[v] for v in ANIME_VOWELS) if kana else ANIME_VOWELS
+    return decode_cues(
+        p6,
+        labels=labels,
+        frame_dt=frame_dt,
+        silence_idx=0,
+        switch_penalty=switch_penalty,
+        min_duration_ms=min_duration_ms,
+        plosive_min_duration_ms=20.0,
+        plosive_indices=(0,),
+        sil_enter_prob=sil_enter_prob,
+        sil_exit_prob=sil_exit_prob,
+        audio_rms_db=audio_rms_db,
+        rms_silence_db=rms_silence_db,
+        hard_non_speech=hard_non_speech,
+        denoise_strength=denoise_strength,
+        total_duration=total_duration,
+    )

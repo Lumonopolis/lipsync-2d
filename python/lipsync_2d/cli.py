@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_cues
+from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_anime_cues, decode_cues
 from lipsync_2d.numpy_infer import NumpyLipSyncModel, load_wav_mono_16k_np
 from lipsync_2d.scores import SCORE_EXTENSIONS, is_score_file, load_score_file
 from lipsync_2d.exporters import (
@@ -202,8 +202,11 @@ def _format_output(
     fps: float,
     dat_preston_blair: bool,
     mouth_set: str = "rhubarb",
+    live2d_vowels: bool = False,
+    anime_cues=None,
 ) -> str:
     stem = Path(sound_name).stem or "lipsync"
+    eff_anime = anime_cues if anime_cues is not None else cues
     if fmt == "json":
         return export_rhubarb_json(cues, sound_name, duration)
     if fmt == "tsv":
@@ -211,9 +214,18 @@ def _format_output(
     if fmt == "xml":
         return export_rhubarb_xml(cues, sound_name, duration)
     if fmt == "dat":
-        return export_moho_dat(cues, fps=fps, use_preston_blair=dat_preston_blair, mouth_set=mouth_set)
+        return export_moho_dat(
+            eff_anime if mouth_set == "anime" else cues,
+            fps=fps,
+            use_preston_blair=dat_preston_blair,
+            mouth_set=mouth_set,
+        )
     if fmt == "ae":
-        return export_after_effects_jsx(cues, fps=fps, mouth_set=mouth_set)
+        return export_after_effects_jsx(
+            eff_anime if mouth_set == "anime" else cues,
+            fps=fps,
+            mouth_set=mouth_set,
+        )
     if fmt == "spine":
         return export_spine_json(cues, animation_name=stem)
     if fmt == "unity":
@@ -221,9 +233,15 @@ def _format_output(
     if fmt == "live2d":
         return export_live2d_json(v15_probs, r9_probs, curves)
     if fmt == "motion3":
-        return export_live2d_motion3_json(v15_probs, curves, cues=cues, fps=fps)
+        return export_live2d_motion3_json(
+            v15_probs,
+            curves,
+            cues=cues,
+            fps=fps,
+            include_vowel_params=live2d_vowels,
+        )
     if fmt == "lab":
-        return export_psdtoolkit_lab(cues)
+        return export_psdtoolkit_lab(eff_anime)
     if fmt == "godot":
         return export_godot_tres(cues, mouth_curves=curves, anim_name=stem)
     if fmt == "blender":
@@ -345,6 +363,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Mouth shape preset for DAT/AE exports: rhubarb (X, A-H) or anime (N, a, i, u, e, o)",
     )
     parser.add_argument(
+        "--live2d-vowels",
+        action="store_true",
+        help="Include 5-vowel ParamA/ParamI/ParamU/ParamE/ParamO curves in -f motion3 output",
+    )
+    parser.add_argument(
         "--track",
         type=str,
         default=None,
@@ -391,6 +414,7 @@ def build_batch_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fps", "--datFrameRate", dest="fps", type=float, default=24.0)
     parser.add_argument("--dat-preston-blair", "--datUsePrestonBlair", dest="dat_preston_blair", action="store_true")
     parser.add_argument("--mouth-set", choices=("rhubarb", "anime"), default="rhubarb")
+    parser.add_argument("--live2d-vowels", action="store_true")
     parser.add_argument("--track", type=str, default=None)
     parser.add_argument("--recursive", action="store_true", help="Scan subdirectories recursively")
     return parser
@@ -458,6 +482,15 @@ def _run_batch(argv: list[str]) -> int:
                 )
                 denoise_strength = robust.denoise_strength
                 clip_snr_db = robust.clip_snr_db
+            anime_cues = None
+            if (args.mouth_set == "anime" or "lab" in formats) and len(v15_probs) > 0 and not is_score_file(src_path):
+                anime_cues = decode_anime_cues(
+                    v15_probs,
+                    switch_penalty=args.switch_penalty,
+                    min_duration_ms=args.min_duration_ms,
+                    denoise_strength=denoise_strength,
+                    total_duration=duration,
+                )
             written: list[str] = []
             for fmt in formats:
                 text = _format_output(
@@ -471,6 +504,8 @@ def _run_batch(argv: list[str]) -> int:
                     args.fps,
                     args.dat_preston_blair,
                     mouth_set=args.mouth_set,
+                    live2d_vowels=args.live2d_vowels,
+                    anime_cues=anime_cues,
                 )
                 out_path = out_base_dir / f"{src_path.stem}{FORMAT_EXTENSIONS[fmt]}"
                 out_path.write_text(text, encoding="utf-8")
@@ -546,6 +581,14 @@ def main(argv: list[str] | None = None) -> int:
                 min_duration_ms=args.min_duration_ms,
             )
             _emit_machine_event(args.machine_readable, "progress", value=0.85)
+        anime_cues = None
+        if (args.mouth_set == "anime" or args.export_format == "lab") and len(v15_probs) > 0 and not is_score_file(args.input_wav):
+            anime_cues = decode_anime_cues(
+                v15_probs,
+                switch_penalty=args.switch_penalty,
+                min_duration_ms=args.min_duration_ms,
+                total_duration=duration,
+            )
         text = _format_output(
             args.export_format,
             cues,
@@ -557,6 +600,8 @@ def main(argv: list[str] | None = None) -> int:
             args.fps,
             args.dat_preston_blair,
             mouth_set=args.mouth_set,
+            live2d_vowels=args.live2d_vowels,
+            anime_cues=anime_cues,
         )
 
         if args.output is not None:

@@ -416,6 +416,30 @@ def viseme15_to_rhubarb9(viseme: int | str) -> str:
     return RHUBARB_SHAPES[VISEME15_TO_RHUBARB9_IDX[idx]]
 
 
+def viseme15_probs_to_anime6(viseme15_probs: np.ndarray) -> np.ndarray:
+    """Project [T, 15] Oculus viseme probabilities directly to [T, 6] anime vowel probs (N, a, i, u, e, o).
+
+    Preserves vowel discrimination without collapsing high-front /i/ with alveolar/velar consonants
+    through Rhubarb B: N = sil + PP (bilabial closure), a = aa, i = ih, u = ou, e = E, o = oh.
+    """
+    p15 = np.asarray(viseme15_probs, dtype=np.float32)
+    if p15.ndim != 2 or p15.shape[1] != len(OCULUS_VISEMES):
+        raise ValueError(f"Expected [T, {len(OCULUS_VISEMES)}] viseme15_probs, got {p15.shape}")
+    p6 = np.stack(
+        [
+            p15[:, 0] + p15[:, 1],  # N: silence + bilabial closure (p/b/m)
+            p15[:, 10],             # a: aa
+            p15[:, 12],             # i: ih
+            p15[:, 14],             # u: ou
+            p15[:, 11],             # e: E
+            p15[:, 13],             # o: oh
+        ],
+        axis=-1,
+    )
+    denom = np.maximum(p6.sum(axis=-1, keepdims=True), 1e-6)
+    return (p6 / denom).astype(np.float32)
+
+
 def build_vocab_projection_matrices(
     vocab: dict[str, int] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:

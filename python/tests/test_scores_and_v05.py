@@ -298,6 +298,40 @@ def test_cubism_motion3_psdtoolkit_lab_and_anime_vowel_exporters() -> None:
     assert [c.value for c in anime_cues] == ["N", "a", "u", "o"]
     dat_anime = export_moho_dat(tl.cues, fps=24.0, mouth_set="anime")
     assert "1 N" in dat_anime and " a" in dat_anime and " o" in dat_anime
+
+    # Optional 5-vowel Live2D ParamA..ParamO curves
+    m3_v = json.loads(
+        export_live2d_motion3_json(
+            tl.viseme15_probs,
+            tl.mouth_curves,
+            cues=tl.cues,
+            fps=30.0,
+            include_vowel_params=True,
+        )
+    )
+    _validate_cubism_motion3_schema(m3_v)
+    v_ids = [c["Id"] for c in m3_v["Curves"]]
+    assert v_ids == [
+        "LipSync",
+        "ParamMouthOpenY",
+        "ParamMouthForm",
+        "ParamA",
+        "ParamI",
+        "ParamU",
+        "ParamE",
+        "ParamO",
+    ]
+
+    # Direct 15-class Oculus -> 6-class anime vowel decoder (avoids Rhubarb B consonant collapse)
+    from lipsync_2d.decode import decode_anime_cues
+    from lipsync_2d.visemes import viseme15_probs_to_anime6
+
+    p6 = viseme15_probs_to_anime6(tl.viseme15_probs)
+    assert p6.shape == (tl.viseme15_probs.shape[0], 6)
+    direct_anime = decode_anime_cues(tl.viseme15_probs, total_duration=tl.duration)
+    assert any(c.value == "a" for c in direct_anime) and any(c.value == "o" for c in direct_anime)
+    direct_kana = decode_anime_cues(tl.viseme15_probs, kana=True, total_duration=tl.duration)
+    assert any(c.value == "あ" for c in direct_kana) and any(c.value == "お" for c in direct_kana)
     jsx_anime = export_after_effects_jsx(tl.cues, fps=24.0, mouth_set="anime")
     assert "6-frame anime mouth" in jsx_anime and '"a"' in jsx_anime and "=>" not in jsx_anime
 

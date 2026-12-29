@@ -1,7 +1,10 @@
 import {
+  ANIME_VOWELS,
+  ANIME_VOWEL_KANA,
   FRAME_DURATION_SEC,
   OCULUS_VISEMES,
   RHUBARB_SHAPES,
+  type AnimeVowel,
   type LipSyncCue,
   type OculusViseme,
   type RhubarbShape,
@@ -308,4 +311,48 @@ export function decodeVisemeCues(
   options?: ViterbiDecodeOptions,
 ): LipSyncCue<OculusViseme>[] {
   return decodeViterbiCues(visemeProbs, OCULUS_VISEMES, options);
+}
+
+/**
+ * Project flattened [T * 15] Oculus viseme probabilities directly to [T * 6] anime vowel probs (N, a, i, u, e, o).
+ */
+export function viseme15ProbsToAnime6(visemeProbs: Float32Array): Float32Array {
+  const numFrames = Math.floor(visemeProbs.length / 15);
+  const out = new Float32Array(numFrames * 6);
+  for (let t = 0; t < numFrames; t++) {
+    const src = t * 15;
+    const dst = t * 6;
+    const n = (visemeProbs[src] ?? 0) + (visemeProbs[src + 1] ?? 0);
+    const a = visemeProbs[src + 10] ?? 0;
+    const i = visemeProbs[src + 12] ?? 0;
+    const u = visemeProbs[src + 14] ?? 0;
+    const e = visemeProbs[src + 11] ?? 0;
+    const o = visemeProbs[src + 13] ?? 0;
+    const denom = Math.max(n + a + i + u + e + o, 1e-6);
+    out[dst] = n / denom;
+    out[dst + 1] = a / denom;
+    out[dst + 2] = i / denom;
+    out[dst + 3] = u / denom;
+    out[dst + 4] = e / denom;
+    out[dst + 5] = o / denom;
+  }
+  return out;
+}
+
+/**
+ * Decode 6-state Japanese/anime vowels directly from 15-class Oculus probabilities.
+ */
+export function decodeAnimeCues(
+  visemeProbs: Float32Array,
+  options?: ViterbiDecodeOptions & { kana?: boolean },
+): LipSyncCue<string>[] {
+  const p6 = viseme15ProbsToAnime6(visemeProbs);
+  const labels: readonly string[] = options?.kana
+    ? ANIME_VOWELS.map((v: AnimeVowel) => ANIME_VOWEL_KANA[v])
+    : ANIME_VOWELS;
+  return decodeViterbiCues(p6, labels, {
+    protectedClasses: [0],
+    protectedMinFrames: 1,
+    ...options,
+  });
 }

@@ -1,16 +1,19 @@
 schema_version = "1.0.0"
 
 id = "lipsync_2d"
-version = "0.4.0"
+version = "0.5.0"
 name = "LipSync 2D"
-tagline = "Offline 7-language lip-sync for 2D Grease Pencil and 3D rigs"
+tagline = "Offline 7-language lip-sync for Grease Pencil and 3D rigs"
 maintainer = "Lumonopolis <https://github.com/Lumonopolis/lipsync-2d>"
 type = "add-on"
 website = "https://github.com/Lumonopolis/lipsync-2d"
 tags = ["Animation", "Grease Pencil", "Sequencer"]
 blender_version_min = "4.3.0"
-license = ["SPDX:Apache-2.0"]
+license = ["SPDX:GPL-3.0-or-later"]
 copyright = ["2026 Lumonopolis"]
+
+[permissions]
+files = "Read audio and vocal-synth score files selected by the user"
 
 [build]
 paths_exclude_pattern = [

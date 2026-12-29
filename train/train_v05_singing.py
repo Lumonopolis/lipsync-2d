@@ -525,7 +525,7 @@ def main() -> None:
         batch_size=args.batch_size,
         sampler=sampler,
         collate_fn=collate_utterances,
-        num_workers=4 if dev.type == "cuda" else 0,
+        num_workers=0,
         pin_memory=(dev.type == "cuda"),
     )
 

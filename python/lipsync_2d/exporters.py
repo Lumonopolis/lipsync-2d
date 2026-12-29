@@ -85,6 +85,7 @@ def export_live2d_motion3_json(
     frame_dt: float = 0.02,
     fps: float = 30.0,
     include_user_data: bool = True,
+    include_vowel_params: bool = False,
 ) -> str:
     """Export official Live2D Cubism 3/4/5 .motion3.json (Live2D/CubismSpecs compliant)."""
     fps = _validate_fps(fps)
@@ -93,6 +94,9 @@ def export_live2d_motion3_json(
     n_frames = int(min(v15.shape[0], curves.shape[0]))
     duration = round(n_frames * frame_dt, 4) if n_frames > 0 else 0.0
 
+    vowel_series: dict[str, list[float]] = {k: [] for k in ("ParamA", "ParamI", "ParamU", "ParamE", "ParamO")}
+    vowel_v15_cols = (("ParamA", 10), ("ParamI", 12), ("ParamU", 14), ("ParamE", 11), ("ParamO", 13))
+
     if n_frames > 0:
         times = [round(t * frame_dt, 4) for t in range(n_frames)]
         open_y = [float(np.clip(curves[t, 0], 0.0, 1.0)) for t in range(n_frames)]
@@ -100,16 +104,27 @@ def export_live2d_motion3_json(
             float(np.clip((float(v15[t, 11]) + float(v15[t, 12])) - float(np.clip(curves[t, 1], 0.0, 1.0)) * 0.9, -1.0, 1.0))
             for t in range(n_frames)
         ]
-        # Ensure exact closing point at duration
+        if include_vowel_params:
+            for t in range(n_frames):
+                seal = float(np.clip(curves[t, 2], 0.0, 1.0))
+                active = max(0.0, 1.0 - seal)
+                for pname, col in vowel_v15_cols:
+                    vowel_series[pname].append(float(np.clip(float(v15[t, col]) * active, 0.0, 1.0)))
         if duration > times[-1]:
             times.append(duration)
             open_y.append(open_y[-1])
             form.append(form[-1])
+            if include_vowel_params:
+                for pname, _ in vowel_v15_cols:
+                    vowel_series[pname].append(vowel_series[pname][-1])
     else:
         times = [0.0, 0.02]
         open_y = [0.0, 0.0]
         form = [0.0, 0.0]
         duration = 0.02
+        if include_vowel_params:
+            for pname, _ in vowel_v15_cols:
+                vowel_series[pname] = [0.0, 0.0]
 
     open_pts = _decimate_linear_points(times, open_y, eps=0.015)
     form_pts = _decimate_linear_points(times, form, eps=0.02)
@@ -123,6 +138,16 @@ def export_live2d_motion3_json(
         {"Target": "Parameter", "Id": "ParamMouthOpenY", "Segments": seg_open},
         {"Target": "Parameter", "Id": "ParamMouthForm", "Segments": seg_form},
     ]
+    total_segs = cnt_ls + cnt_op + cnt_fm
+    total_pts = pts_ls + pts_op + pts_fm
+
+    if include_vowel_params:
+        for pname, _ in vowel_v15_cols:
+            v_pts = _decimate_linear_points(times, vowel_series[pname], eps=0.015)
+            v_seg, v_cnt, v_p = _pack_cubism_linear_segments(v_pts)
+            curve_entries.append({"Target": "Parameter", "Id": pname, "Segments": v_seg})
+            total_segs += v_cnt
+            total_pts += v_p
 
     meta: dict[str, object] = {
         "Duration": round(duration, 4),
@@ -132,8 +157,8 @@ def export_live2d_motion3_json(
         "FadeInTime": 0.0,
         "FadeOutTime": 0.0,
         "CurveCount": len(curve_entries),
-        "TotalSegmentCount": cnt_ls + cnt_op + cnt_fm,
-        "TotalPointCount": pts_ls + pts_op + pts_fm,
+        "TotalSegmentCount": total_segs,
+        "TotalPointCount": total_pts,
     }
 
     payload: dict[str, object] = {

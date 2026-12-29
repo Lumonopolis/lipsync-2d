@@ -358,6 +358,7 @@ export function toLive2DMotion3Json(
   cues: readonly LipSyncCue<RhubarbShape>[] = [],
   fps = 30,
   includeUserData = true,
+  includeVowelParams = false,
 ): string {
   if (fps <= 0 || !Number.isFinite(fps)) {
     throw new RangeError(`Invalid fps: ${fps}`);
@@ -367,6 +368,20 @@ export function toLive2DMotion3Json(
   let times: number[];
   let openY: number[];
   let form: number[];
+  const vowelDefs: ReadonlyArray<readonly [string, number]> = [
+    ["ParamA", 10],
+    ["ParamI", 12],
+    ["ParamU", 14],
+    ["ParamE", 11],
+    ["ParamO", 13],
+  ];
+  const vowelSeries: Record<string, number[]> = {
+    ParamA: [],
+    ParamI: [],
+    ParamU: [],
+    ParamE: [],
+    ParamO: [],
+  };
 
   if (nFrames > 0) {
     times = frames.map((_, i) => round4(i * 0.02));
@@ -375,15 +390,34 @@ export function toLive2DMotion3Json(
       const spread = (f.viseme15Probs[11] ?? 0) + (f.viseme15Probs[12] ?? 0);
       return clamp11(spread - clamp01(f.mouthCurves.lipRound) * 0.9);
     });
+    if (includeVowelParams) {
+      for (const f of frames) {
+        const active = Math.max(0, 1 - clamp01(f.mouthCurves.lipClose));
+        for (const [pname, col] of vowelDefs) {
+          vowelSeries[pname]!.push(clamp01((f.viseme15Probs[col] ?? 0) * active));
+        }
+      }
+    }
     if (duration > times[times.length - 1]!) {
       times.push(duration);
       openY.push(openY[openY.length - 1]!);
       form.push(form[form.length - 1]!);
+      if (includeVowelParams) {
+        for (const [pname] of vowelDefs) {
+          const arr = vowelSeries[pname]!;
+          arr.push(arr[arr.length - 1]!);
+        }
+      }
     }
   } else {
     times = [0, 0.02];
     openY = [0, 0];
     form = [0, 0];
+    if (includeVowelParams) {
+      for (const [pname] of vowelDefs) {
+        vowelSeries[pname] = [0, 0];
+      }
+    }
   }
 
   const openPts = decimateLinearPoints(times, openY, 0.015);
@@ -397,6 +431,18 @@ export function toLive2DMotion3Json(
     { Target: "Parameter", Id: "ParamMouthOpenY", Segments: op.segments },
     { Target: "Parameter", Id: "ParamMouthForm", Segments: fm.segments },
   ];
+  let totalSegs = ls.segmentCount + op.segmentCount + fm.segmentCount;
+  let totalPts = ls.pointCount + op.pointCount + fm.pointCount;
+
+  if (includeVowelParams) {
+    for (const [pname] of vowelDefs) {
+      const vPts = decimateLinearPoints(times, vowelSeries[pname]!, 0.015);
+      const vp = packCubismLinearSegments(vPts);
+      curves.push({ Target: "Parameter", Id: pname, Segments: vp.segments });
+      totalSegs += vp.segmentCount;
+      totalPts += vp.pointCount;
+    }
+  }
 
   const meta: Record<string, unknown> = {
     Duration: round4(duration),
@@ -406,8 +452,8 @@ export function toLive2DMotion3Json(
     FadeInTime: 0.0,
     FadeOutTime: 0.0,
     CurveCount: curves.length,
-    TotalSegmentCount: ls.segmentCount + op.segmentCount + fm.segmentCount,
-    TotalPointCount: ls.pointCount + op.pointCount + fm.pointCount,
+    TotalSegmentCount: totalSegs,
+    TotalPointCount: totalPts,
   };
 
   const payload: Record<string, unknown> = {

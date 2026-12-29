@@ -16,8 +16,10 @@ import {
   StreamingResampler,
   createHannWindow,
   createSlaneyMelFilterbank,
+  decodeAnimeCues,
   decodeRhubarbCues,
   decodeVisemeCues,
+  viseme15ProbsToAnime6,
   hzToMelSlaney,
   melToHzSlaney,
   mergeCueWithNeighbor,
@@ -556,5 +558,28 @@ describe("Vocal synth score parsers, Cubism .motion3.json, PSDToolKit .lab, and 
     expect(cuesToAnimeVowels(tl.rhubarbCues).map((c) => c.value)).toEqual(["N", "a", "u", "o"]);
     expect(toMohoDat(tl.rhubarbCues, 24, false, "anime")).toContain("1 N\n");
     expect(toAfterEffectsJsx(tl.rhubarbCues, 24, "Mouth", true, "anime")).toContain("6-frame anime mouth");
+
+    const m3Vowels = JSON.parse(toLive2DMotion3Json(tl.frames, tl.rhubarbCues, 30, true, true));
+    expect(m3Vowels.Meta.CurveCount).toBe(8);
+    expect(m3Vowels.Curves.map((c: { Id: string }) => c.Id)).toEqual([
+      "LipSync",
+      "ParamMouthOpenY",
+      "ParamMouthForm",
+      "ParamA",
+      "ParamI",
+      "ParamU",
+      "ParamE",
+      "ParamO",
+    ]);
+
+    const flat15 = new Float32Array(tl.frames.length * 15);
+    tl.frames.forEach((f, idx) => flat15.set(f.viseme15Probs, idx * 15));
+    const p6 = viseme15ProbsToAnime6(flat15);
+    expect(p6.length).toBe(tl.frames.length * 6);
+    const directAnime = decodeAnimeCues(flat15, { totalDurationSec: tl.duration });
+    expect(directAnime.some((c) => c.value === "a")).toBe(true);
+    expect(directAnime.some((c) => c.value === "o")).toBe(true);
+    const directKana = decodeAnimeCues(flat15, { kana: true, totalDurationSec: tl.duration });
+    expect(directKana.some((c) => c.value === "あ")).toBe(true);
   });
 });
