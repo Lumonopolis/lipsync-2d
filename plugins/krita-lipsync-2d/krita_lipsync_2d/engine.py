@@ -166,6 +166,12 @@ def _load_native_lib() -> ctypes.CDLL | None:
             lib = ctypes.CDLL(str(cand))
             lib.ls2d_fp16_to_f32.argtypes = [c_u16_p, c_f_p, ctypes.c_int]
             lib.ls2d_fp16_to_f32.restype = None
+            if hasattr(lib, "ls2d_q4_g64_to_f32"):
+                lib.ls2d_q4_g64_to_f32.argtypes = [ctypes.POINTER(ctypes.c_uint8), c_u16_p, c_f_p, ctypes.c_int]
+                lib.ls2d_q4_g64_to_f32.restype = None
+            if hasattr(lib, "ls2d_q8_g64_to_f32"):
+                lib.ls2d_q8_g64_to_f32.argtypes = [ctypes.POINTER(ctypes.c_int8), c_u16_p, c_f_p, ctypes.c_int]
+                lib.ls2d_q8_g64_to_f32.restype = None
             lib.ls2d_model_create.argtypes = [ctypes.c_int, ctypes.c_int, c_i_p]
             lib.ls2d_model_create.restype = ctypes.c_void_p
             lib.ls2d_model_destroy.argtypes = [ctypes.c_void_p]
@@ -220,14 +226,30 @@ class NativeLipSyncEngine:
             raise ValueError(f"Unsupported integer metadata dtype {descr!r} for {key}")
 
         def _as_f32_buf(key: str, expected_shape: tuple[int, ...]) -> array:
+            expected_count = 1
+            for dim in expected_shape:
+                expected_count *= dim
             if key not in raw_arrays:
+                if f"{key}__q4" in raw_arrays and f"{key}__sc" in raw_arrays and hasattr(self._lib, "ls2d_q4_g64_to_f32"):
+                    _dq, _sq, q_pay = raw_arrays[f"{key}__q4"]
+                    _ds, _ss, sc_pay = raw_arrays[f"{key}__sc"]
+                    src_q = (ctypes.c_uint8 * len(q_pay)).from_buffer_copy(q_pay)
+                    src_sc = (ctypes.c_uint16 * (len(sc_pay) // 2)).from_buffer_copy(sc_pay)
+                    dst = array("f", [0.0]) * expected_count
+                    self._lib.ls2d_q4_g64_to_f32(src_q, src_sc, _arr_ptr_f(dst), expected_count)
+                    return dst
+                if f"{key}__q8" in raw_arrays and f"{key}__sc" in raw_arrays and hasattr(self._lib, "ls2d_q8_g64_to_f32"):
+                    _dq, _sq, q_pay = raw_arrays[f"{key}__q8"]
+                    _ds, _ss, sc_pay = raw_arrays[f"{key}__sc"]
+                    src_q = (ctypes.c_int8 * len(q_pay)).from_buffer_copy(q_pay)
+                    src_sc = (ctypes.c_uint16 * (len(sc_pay) // 2)).from_buffer_copy(sc_pay)
+                    dst = array("f", [0.0]) * expected_count
+                    self._lib.ls2d_q8_g64_to_f32(src_q, src_sc, _arr_ptr_f(dst), expected_count)
+                    return dst
                 raise ValueError(f"Missing required weight tensor {key!r} in {weights_path}")
             descr, shape, payload = raw_arrays[key]
             if shape != expected_shape:
                 raise ValueError(f"Weight {key!r} shape mismatch: expected {expected_shape}, got {shape}")
-            expected_count = 1
-            for dim in expected_shape:
-                expected_count *= dim
             if descr in ("<f4", "f4"):
                 if len(payload) != expected_count * 4:
                     raise ValueError(f"Truncated float32 tensor {key!r}")

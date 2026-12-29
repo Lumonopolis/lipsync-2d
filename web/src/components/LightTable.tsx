@@ -1,5 +1,13 @@
 import { memo, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { RHUBARB_DESCRIPTIONS, RHUBARB_SHAPES, type MouthCurves, type RhubarbShape } from "lipsync-2d-web";
+import {
+  ANIME_VOWEL_KANA,
+  RHUBARB_DESCRIPTIONS,
+  RHUBARB_SHAPES,
+  RHUBARB_TO_ANIME_VOWEL,
+  type AnimeVowel,
+  type MouthCurves,
+  type RhubarbShape,
+} from "lipsync-2d-web";
 import { createDemoSpriteRig, fileToDataUrl, loadImageFromUrl, matchShapeFromFilename, sliceMouthSpriteSheet, type CustomRigConfig } from "../utils/customRig.ts";
 import type { VectorStyle } from "./CharacterStage.tsx";
 import "../styles/table.css";
@@ -309,7 +317,64 @@ const CardArt = memo(function CardArt({ shape }: { shape: RhubarbShape }) {
   </svg>;
 });
 
-export function MouthCards({ shape, onSelect }: { shape: RhubarbShape; onSelect: (s: RhubarbShape) => void }) {
+const ANIME_CARD_META: ReadonlyArray<{
+  vowel: AnimeVowel;
+  kana: string;
+  rhubarb: RhubarbShape;
+  hint: string;
+}> = [
+  { vowel: "N", kana: ANIME_VOWEL_KANA.N, rhubarb: "X", hint: "rest" },
+  { vowel: "a", kana: ANIME_VOWEL_KANA.a, rhubarb: "D", hint: "a" },
+  { vowel: "i", kana: ANIME_VOWEL_KANA.i, rhubarb: "B", hint: "i" },
+  { vowel: "u", kana: ANIME_VOWEL_KANA.u, rhubarb: "F", hint: "u" },
+  { vowel: "e", kana: ANIME_VOWEL_KANA.e, rhubarb: "C", hint: "e" },
+  { vowel: "o", kana: ANIME_VOWEL_KANA.o, rhubarb: "E", hint: "o" },
+];
+
+const AnimeCardArt = memo(function AnimeCardArt({
+  kana,
+  rhubarb,
+  hint,
+}: {
+  kana: string;
+  rhubarb: RhubarbShape;
+  hint: string;
+}) {
+  return <svg viewBox="0 0 82 104" aria-hidden>
+    <g fill="#1D2629" opacity=".9"><circle cx="25" cy="7" r="2.6"/><circle cx="57" cy="7" r="2.6"/></g>
+    <text x="7" y="30" className="letter kana">{kana}</text>
+    <g transform="translate(41 55) scale(1.53)" filter="url(#pencil)"><Mouth shape={rhubarb}/></g>
+    <text x="41" y="96" textAnchor="middle" className="hint">{hint}</text>
+  </svg>;
+});
+
+export function MouthCards({
+  shape,
+  mouthSet = "rhubarb",
+  onSelect,
+}: {
+  shape: RhubarbShape;
+  mouthSet?: "rhubarb" | "anime";
+  onSelect: (s: RhubarbShape) => void;
+}) {
+  if (mouthSet === "anime") {
+    const activeVowel: AnimeVowel = RHUBARB_TO_ANIME_VOWEL[shape] ?? "N";
+    return <div id="chart" className="anime" role="group" aria-label="Anime 5-vowel mouth chart">
+      {ANIME_CARD_META.map(({ vowel, kana, rhubarb, hint }) => (
+        <button
+          key={vowel}
+          type="button"
+          data-shape={rhubarb}
+          data-anime={vowel}
+          aria-pressed={activeVowel === vowel}
+          aria-label={`${kana} (${hint})`}
+          onClick={() => onSelect(rhubarb)}
+        >
+          <AnimeCardArt kana={kana} rhubarb={rhubarb} hint={hint} />
+        </button>
+      ))}
+    </div>;
+  }
   return <div id="chart" role="group" aria-label="Mouth chart">
     {RHUBARB_SHAPES.map(s => <button key={s} type="button" data-shape={s} aria-pressed={s === shape}
       aria-label={`${s} ${RHUBARB_DESCRIPTIONS[s].label}`} onClick={() => onSelect(s)}>

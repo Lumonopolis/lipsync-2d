@@ -3,6 +3,7 @@ import {
   FRAME_DURATION_SEC,
   LipSyncEngine,
   RHUBARB_SHAPES,
+  decodeAnimeCues,
   isScoreFilename,
   mergeCueWithNeighbor,
   moveCueBoundary,
@@ -40,12 +41,15 @@ function assetUrl(relPath: string): string {
 }
 
 const DEMO_SAMPLES = [
-  { id: "en", label: "EN", title: "English demo", url: assetUrl("samples/hello_studio.wav"), file: "hello_studio.wav" },
-  { id: "ja", label: "JA", title: "Japanese demo", url: assetUrl("samples/ja_demo.wav"), file: "ja_demo.wav" },
-  { id: "es", label: "ES", title: "Spanish demo", url: assetUrl("samples/es_demo.wav"), file: "es_demo.wav" },
+  { id: "en", label: "EN", title: "English speech demo", url: assetUrl("samples/hello_studio.wav"), file: "hello_studio.wav" },
+  { id: "ja", label: "JA", title: "Japanese speech demo", url: assetUrl("samples/ja_demo.wav"), file: "ja_demo.wav" },
+  { id: "es", label: "ES", title: "Spanish speech demo", url: assetUrl("samples/es_demo.wav"), file: "es_demo.wav" },
+  { id: "sing", label: "Sing", title: "Japanese UTAU singing demo (CC-BY-4.0, wik_wav)", url: assetUrl("samples/sing_ja_demo.wav"), file: "sing_ja_demo.wav" },
   { id: "sweep", label: "Sweep", title: "Phoneme sweep demo", url: assetUrl("samples/phoneme_sweep.wav"), file: "phoneme_sweep.wav" },
 ] as const;
 
+const DEFAULT_SIMD_WASM_URL = assetUrl("wasm/lipsync2d_simd.wasm");
+const DEFAULT_LS2D_MODEL_URL = assetUrl("models/lipsync2d.ls2d");
 const DEFAULT_MODEL_URL = assetUrl("models/lipsync2d.onnx");
 const DEFAULT_STREAM_MODEL_URL = assetUrl("models/lipsync2d_stream.onnx");
 const FALLBACK_HF_MODEL_URL =
@@ -53,6 +57,33 @@ const FALLBACK_HF_MODEL_URL =
 const FALLBACK_HF_STREAM_URL =
   "https://huggingface.co/Lumonopolis/lipsync-2d/resolve/main/onnx/lipsync_student_streaming_fp16.onnx";
 const ORT_WASM_BASE = `${BASE_URL.replace(/\/$/, "")}/ort/`;
+
+const ANIME_TO_CANONICAL_RHUBARB: Record<string, RhubarbShape> = {
+  N: "X",
+  a: "D",
+  i: "B",
+  u: "F",
+  e: "C",
+  o: "E",
+};
+
+function decodeDirectAnimeAsRhubarbCues(res: AnalysisResult): LipSyncCue<RhubarbShape>[] {
+  if (res.frames.length === 0) return cloneCues(res.rhubarbCues);
+  const flat15 = new Float32Array(res.frames.length * 15);
+  for (let i = 0; i < res.frames.length; i++) {
+    flat15.set(res.frames[i]!.viseme15Probs, i * 15);
+  }
+  const animeCues = decodeAnimeCues(flat15, {
+    denoiseStrength: res.denoiseStrength,
+    totalDurationSec: res.duration,
+  });
+  return animeCues.map((c) => ({
+    start: c.start,
+    end: c.end,
+    value: ANIME_TO_CANONICAL_RHUBARB[c.value] ?? "X",
+    confidence: c.confidence,
+  }));
+}
 
 type ModelStatus = "loading" | "ready" | "missing";
 
@@ -127,6 +158,8 @@ export function App() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [denoiseMode, setDenoiseMode] = useState<DenoiseMode>("auto");
+  const [mouthSet, setMouthSet] = useState<"rhubarb" | "anime">("rhubarb");
+  const mouthSetRef = useRef<"rhubarb" | "anime">("rhubarb");
 
   // Interactive cue editor state (synchronized refs prevent stale closures during drags/shortcuts)
   const [editedCues, setEditedCues] = useState<LipSyncCue<RhubarbShape>[]>([]);
@@ -185,6 +218,10 @@ export function App() {
   useEffect(() => {
     denoiseModeRef.current = denoiseMode;
   }, [denoiseMode]);
+
+  useEffect(() => {
+    mouthSetRef.current = mouthSet;
+  }, [mouthSet]);
 
   useEffect(() => {
     analysisRef.current = analysis;
@@ -303,7 +340,11 @@ export function App() {
         analysisRef.current = res;
         setAnalysis(res);
         setRevision(n => n + 1);
-        setCueState(cloneCues(res.rhubarbCues), [], []);
+        const initialCues =
+          mouthSetRef.current === "anime"
+            ? decodeDirectAnimeAsRhubarbCues(res)
+            : cloneCues(res.rhubarbCues);
+        setCueState(initialCues, [], []);
         setSelectedCueIdx(null);
       } catch (err) {
         if (run !== analysisRun.current) return;
@@ -320,7 +361,9 @@ export function App() {
   );
 
   const loadDefaultModel = useCallback(async () => {
-    const engine = engineRef.current ?? new LipSyncEngine({ wasmPaths: ORT_WASM_BASE });
+    const engine =
+      engineRef.current ??
+      new LipSyncEngine({ wasmPaths: ORT_WASM_BASE, simdWasmUrl: DEFAULT_SIMD_WASM_URL });
     engineRef.current = engine;
     setModelStatus("loading");
     const preferLocal =
@@ -331,6 +374,16 @@ export function App() {
     const firstStream = preferLocal ? DEFAULT_STREAM_MODEL_URL : FALLBACK_HF_STREAM_URL;
     const secondStream = preferLocal ? FALLBACK_HF_STREAM_URL : DEFAULT_STREAM_MODEL_URL;
     try {
+      // Try our compact 29 KB WASM SIMD128 kernel + .ls2d weights first (~0.48 ms/frame)
+      try {
+        const simdBackend = await engine.loadSimdModel(DEFAULT_LS2D_MODEL_URL, DEFAULT_SIMD_WASM_URL);
+        setBackend(simdBackend);
+        setModelStatus("ready");
+        setErrorMsg(null);
+        return;
+      } catch {
+        // Fall back transparently to ONNX Runtime Web when .ls2d is not bundled locally
+      }
       let activeBackend: InferenceBackend;
       let streamUrl = firstStream;
       try {
@@ -375,6 +428,7 @@ export function App() {
     async (arrayBuf: ArrayBuffer, name: string, url = "", id = ++request.current) => {
       stopPlayback();
       setErrorMsg(null);
+      setNote("");
       try {
         const ctx = getAudioContext();
         const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
@@ -404,6 +458,7 @@ export function App() {
     (text: string, name: string, track?: number | string) => {
       stopPlayback();
       setErrorMsg(null);
+      setNote("");
       try {
         const tl = parseScoreText(text, name, track);
         const res: AnalysisResult = {
@@ -485,6 +540,23 @@ export function App() {
       }
     },
     [runAnalysis],
+  );
+
+  const handleMouthSetChange = useCallback(
+    (next: "rhubarb" | "anime") => {
+      mouthSetRef.current = next;
+      setMouthSet(next);
+      const curAnalysis = analysisRef.current;
+      if (curAnalysis && !isEdited && audioBufferRef.current) {
+        const nextCues =
+          next === "anime"
+            ? decodeDirectAnimeAsRhubarbCues(curAnalysis)
+            : cloneCues(curAnalysis.rhubarbCues);
+        setCueState(nextCues, [], []);
+        setSelectedCueIdx(null);
+      }
+    },
+    [isEdited, setCueState],
   );
 
   const handleDenoiseChange = useCallback(
@@ -875,6 +947,7 @@ export function App() {
       vectorStyle,
       fps,
       denoiseMode,
+      mouthSet,
       selectedCueIdx,
       isEdited,
       canUndo: historyPast.length > 0,
@@ -902,6 +975,7 @@ export function App() {
     isEdited,
     isPlaying,
     modelStatus,
+    mouthSet,
     selectedCueIdx,
     vectorStyle,
   ]);
@@ -919,6 +993,7 @@ export function App() {
         loadScoreFileText(text, name, track),
       setStyle: (style: VectorStyle) => setVectorStyle(style),
       setFps: (next: TimelineFps) => setFps(next),
+      setMouthSet: (next: "rhubarb" | "anime") => handleMouthSetChange(next),
       setDenoise: async (mode: DenoiseMode) => handleDenoiseChange(mode),
       setTime: (sec: number) => {
         currentTimeRef.current = sec;
@@ -943,6 +1018,7 @@ export function App() {
   }, [
     handleDenoiseChange,
     handleLoadSample,
+    handleMouthSetChange,
     loadScoreFileText,
     handleMergeSelected,
     handleMoveBoundary,
@@ -1116,9 +1192,10 @@ export function App() {
         <button className="tab" aria-label="Next frame" onClick={() => stepFrame(1)}>|▶</button>
         <span className="paper">{Math.floor(currentTime / 60)}:{formatTime(currentTime % 60).padStart(5, "0")} <span>/ {formatTime(duration)}</span></span>
       </div>
-      <MouthCards shape={activeShape} onSelect={handleSelectShapeButton}/>
+      <MouthCards shape={activeShape} mouthSet={mouthSet} onSelect={handleSelectShapeButton}/>
       <div id="sources">
-        <button className="tab" id="load" onClick={() => audioFileInputRef.current?.click()}>Load track</button>
+        <button className="tab" id="load" title="Load audio (.wav, .mp3, .ogg) or vocal score (.ustx, .svp, .ust, .vsqx, .lab)"
+          onClick={() => audioFileInputRef.current?.click()}>Load audio / score</button>
         <button className="tab" id="mic" aria-pressed={isMicActive} onClick={toggleMic}><i/>Live mic</button>
       </div>
       <section className="xs" id="sheet">
@@ -1140,6 +1217,12 @@ export function App() {
             {(["editorial", "indie", "custom"] as const).map((style,i) => <button key={style} className="box" data-style={style}
               aria-pressed={vectorStyle === style} onClick={() => setVectorStyle(style)}><i/>{["Otto","Mira","Yours"][i]}</button>)}
           </div>
+          <div className="hdr"><span className="lg">Mouth</span>
+            <button className="box" data-mouth-set="rhubarb" aria-pressed={mouthSet === "rhubarb"}
+              onClick={() => handleMouthSetChange("rhubarb")}><i/>9-Rhubarb</button>
+            <button className="box" data-mouth-set="anime" aria-pressed={mouthSet === "anime"}
+              onClick={() => handleMouthSetChange("anime")}><i/>あいうえお</button>
+          </div>
           <div className="hdr"><span className="lg">FPS</span>
             {([12,24,30] as const).map(f => <button key={f} className="box" data-fps={f}
               aria-pressed={fps === f} onClick={() => setFps(f)}><i/>{f}</button>)}
@@ -1150,7 +1233,7 @@ export function App() {
           </div>
         </header>
         <Timeline key={revision} audio={audioBuffer} analysis={analysis} frame={frame} fps={fps} page={page}
-          cues={editedCues} selected={selectedCueIdx} onSelect={selectCue} onMove={handleMoveBoundary}
+          cues={editedCues} mouthSet={mouthSet} selected={selectedCueIdx} onSelect={selectCue} onMove={handleMoveBoundary}
           onSeek={handleSeek} onNudge={nudge}/>
         {actions}
         <footer>
@@ -1164,7 +1247,7 @@ export function App() {
       </section>
       <Curves curves={activeFrame?.mouthCurves}/>
       <ExportBar cues={editedCues} frames={analysis?.frames ?? []} duration={duration} fps={fps}
-        soundFile={audioFileName} onExportPngZip={handleExportPngZip}/>
+        mouthSet={mouthSet} soundFile={audioFileName} onExportPngZip={handleExportPngZip}/>
     </div>
   );
 }

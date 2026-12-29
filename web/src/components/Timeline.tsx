@@ -1,10 +1,18 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
-import type { AnalysisResult, LipSyncCue, RhubarbShape, TimelineFps } from "lipsync-2d-web";
+import {
+  ANIME_VOWEL_KANA,
+  RHUBARB_TO_ANIME_VOWEL,
+  type AnalysisResult,
+  type LipSyncCue,
+  type RhubarbShape,
+  type TimelineFps,
+} from "lipsync-2d-web";
 
 interface TimelineProps {
   audio: AudioBuffer | null;
   analysis: AnalysisResult | null;
   cues: LipSyncCue<RhubarbShape>[];
+  mouthSet?: "rhubarb" | "anime";
   fps: TimelineFps;
   page: number;
   frame: number;
@@ -40,7 +48,7 @@ function dial(peaks: number[], first: number, rows: number, h: number) {
   return "M" + [...side(-1), ...side(1).reverse()].join("L") + "Z";
 }
 
-export function Timeline({ audio, analysis, cues, fps, frame, page, selected, onSeek, onSelect, onMove, onNudge }: TimelineProps) {
+export function Timeline({ audio, analysis, cues, mouthSet = "rhubarb", fps, frame, page, selected, onSeek, onSelect, onMove, onNudge }: TimelineProps) {
   const rows = fps * 5 / 3;
   const first = page * 5 * fps;
   const h = 584 / rows;
@@ -48,7 +56,7 @@ export function Timeline({ audio, analysis, cues, fps, frame, page, selected, on
   const drag = useRef<Drag | null>(null);
   const peaks = useMemo(() => envelope(audio, fps), [audio, fps]);
   const paths = useMemo(() => [0,1,2].map(c => dial(peaks, first + c * rows, rows, h)), [peaks, first, rows, h]);
-  const total = Math.ceil((audio?.duration ?? 0) * fps);
+  const total = Math.ceil((audio?.duration ?? analysis?.duration ?? 0) * fps);
   const spans = useMemo(() => {
     const spans = [];
     const groups = new Map<number, number>();
@@ -161,7 +169,7 @@ export function Timeline({ audio, analysis, cues, fps, frame, page, selected, on
                   return <g key={i}>
                     {a >= start && <g data-cue={i} color={moving === i ? "var(--carmine)" : undefined} transform={"translate(" + x + " " + (y+h/2) + ")"}>
                       <rect x={-width/2} y={-h/2} width={width} height={h} fill="transparent"/>
-                      <text y="5.9" textAnchor="middle" fill="currentColor" fontFamily="KL" fontWeight="700" fontSize={Math.min(width, fps===30 ? 13 : 15)}>{value}</text>
+                      <text y="5.9" textAnchor="middle" fill="currentColor" fontFamily={mouthSet === "anime" ? "sans-serif" : "KL"} fontWeight="700" fontSize={Math.min(width, mouthSet === "anime" ? (fps===30 ? 11.5 : 13.5) : (fps===30 ? 13 : 15))}>{mouthSet === "anime" ? ANIME_VOWEL_KANA[RHUBARB_TO_ANIME_VOWEL[value]] : value}</text>
                       {selected === i && <rect x={-Math.min(width,22)/2} y={-h/2+.6} width={Math.min(width,22)} height={h-1} fill="none" stroke="var(--carmine)" strokeWidth="1.8" transform="rotate(-2)"/>}
                     </g>}
                     {length > 0 && <path d={"M96 " + Math.max(0,y+h) + "l.6 " + length} stroke="currentColor" strokeWidth="1.5"/>}

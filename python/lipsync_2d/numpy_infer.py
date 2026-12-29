@@ -185,14 +185,72 @@ def extract_weights_from_state_dict(
     return weights
 
 
+def _quantize_pw_array(arr: np.ndarray, quant: str, group: int = 64) -> tuple[np.ndarray, np.ndarray]:
+    flat = np.ascontiguousarray(arr, dtype=np.float32).reshape(-1)
+    n = flat.size
+    pad = (-n) % group
+    fp = np.pad(flat, (0, pad)) if pad else flat
+    g = fp.reshape(-1, group)
+    qmax = 7.0 if quant == "q4" else 127.0
+    mx = np.max(np.abs(g), axis=1, keepdims=True)
+    sc = np.where(mx > 0, mx / qmax, 1.0).astype("<f2").reshape(-1)
+    if quant == "q4":
+        q = np.clip(np.round(g / sc.astype(np.float32)[:, None]), -8, 7).astype(np.int16) + 8
+        qf = q.reshape(-1)[:n].astype(np.uint8)
+        if n % 2 == 1:
+            qf = np.pad(qf, (0, 1))
+        packed = ((qf[0::2] & 0x0F) | ((qf[1::2] & 0x0F) << 4)).astype(np.uint8)
+        return packed, sc
+    q = np.clip(np.round(g / sc.astype(np.float32)[:, None]), -127, 127).astype(np.int8)
+    return np.ascontiguousarray(q.reshape(-1)[:n]), sc
+
+
+def _dequantize_pw_array(
+    weights: dict[str, np.ndarray],
+    key: str,
+    expected_shape: tuple[int, int],
+    group: int = 64,
+) -> np.ndarray:
+    if key in weights:
+        return np.ascontiguousarray(weights[key], dtype=np.float32)
+    count = int(expected_shape[0]) * int(expected_shape[1])
+    if f"{key}__q4" in weights and f"{key}__sc" in weights:
+        packed = np.asarray(weights[f"{key}__q4"], dtype=np.uint8).reshape(-1)
+        sc = np.asarray(weights[f"{key}__sc"], dtype=np.float32).reshape(-1)
+        lo = (packed & 0x0F).astype(np.int16) - 8
+        hi = ((packed >> 4) & 0x0F).astype(np.int16) - 8
+        q = np.empty(packed.size * 2, dtype=np.float32)
+        q[0::2] = lo
+        q[1::2] = hi
+        q = q[:count]
+        pad = (-count) % group
+        if pad:
+            q = np.pad(q, (0, pad))
+        deq = (q.reshape(-1, group) * sc[:, None]).reshape(-1)[:count]
+        return np.ascontiguousarray(deq.reshape(expected_shape), dtype=np.float32)
+    if f"{key}__q8" in weights and f"{key}__sc" in weights:
+        q = np.asarray(weights[f"{key}__q8"], dtype=np.int8).reshape(-1).astype(np.float32)[:count]
+        sc = np.asarray(weights[f"{key}__sc"], dtype=np.float32).reshape(-1)
+        pad = (-count) % group
+        if pad:
+            q = np.pad(q, (0, pad))
+        deq = (q.reshape(-1, group) * sc[:, None]).reshape(-1)[:count]
+        return np.ascontiguousarray(deq.reshape(expected_shape), dtype=np.float32)
+    raise KeyError(f"Missing weight tensor {key!r} (or quantized {key}__q4/{key}__q8)")
+
+
 def export_npz_weights(
     source_path: str | Path,
     out_path: str | Path,
     *,
     dtype: str = "float16",
+    quant: str = "fp16",
     compressed: bool = False,
 ) -> Path:
-    """Convert an offline .onnx or .pt/.pth student checkpoint into a standalone .npz weight archive."""
+    """Convert an offline .onnx or .pt/.pth student checkpoint into a standalone .npz weight archive.
+
+    quant: "fp16" (~6.50 MiB), "q8" (~3.43 MiB), or "q4" (~1.85 MiB, Q4_g64 on pw1/pw2 matrices).
+    """
     src = Path(source_path)
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -219,10 +277,113 @@ def export_npz_weights(
     else:
         raise ValueError(f"Unsupported weight source {src.suffix!r}; expected .onnx, .pt, or .pth")
 
+    if quant in ("q4", "q8"):
+        packed_weights: dict[str, np.ndarray] = {}
+        for k, v in weights.items():
+            if ("pw1_w" in k or "pw2_w" in k) and v.ndim == 2:
+                q_arr, sc_arr = _quantize_pw_array(v, quant=quant, group=64)
+                packed_weights[f"{k}__{quant}"] = q_arr
+                packed_weights[f"{k}__sc"] = sc_arr
+            else:
+                packed_weights[k] = v
+        weights = packed_weights
+    elif quant != "fp16":
+        raise ValueError(f"Unsupported quant mode {quant!r}; expected 'fp16', 'q8', or 'q4'")
+
     if compressed:
         np.savez_compressed(str(out), **weights)
     else:
         np.savez(str(out), **weights)
+    return out
+
+
+def export_ls2d_weights(
+    source_path: str | Path,
+    out_path: str | Path,
+    *,
+    quant: str = "fp16",
+) -> Path:
+    """Pack CausalConvNeXt weights (.onnx, .pt, or .npz) into compact .ls2d binary for SIMD128 WASM.
+
+    quant:
+      - "fp16": full FP16 (~6.50 MiB, <1e-3 parity vs FP32)
+      - "q8":   FP16 stem/dw/heads + Q8_g64 pointwise (~3.43 MiB)
+      - "q4":   FP16 stem/dw/heads + Q4_g64 pointwise (~1.85 MiB)
+    """
+    src = Path(source_path)
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    qmap = {"fp16": 0, "q4": 1, "q8": 2}
+    if quant not in qmap:
+        raise ValueError(f"Unsupported quant mode {quant!r}; expected one of {tuple(qmap)}")
+    qmode = qmap[quant]
+
+    suffix = src.suffix.lower()
+    if suffix == ".npz":
+        with np.load(str(src), allow_pickle=False) as data:
+            d = {k: data[k] for k in data.files}
+    elif suffix == ".onnx":
+        d = extract_weights_from_onnx(src, dtype="float16")
+    elif suffix in (".pt", ".pth"):
+        import torch
+
+        ckpt = torch.load(str(src), map_location="cpu", weights_only=False)
+        cfg = ckpt.get("config", {}) if isinstance(ckpt, dict) else {}
+        state = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
+        dilations = tuple(int(x) for x in cfg.get("dilations", DEFAULT_DILATIONS))
+        lookahead = int(cfg.get("lookahead_frames", DEFAULT_LOOKAHEAD))
+        d = extract_weights_from_state_dict(state, dilations=dilations, lookahead_frames=lookahead, dtype="float16")
+    else:
+        raise ValueError(f"Unsupported weight source {src.suffix!r}")
+
+    dilations = [int(x) for x in np.asarray(d["dilations"]).reshape(-1).tolist()]
+    n_blocks = len(dilations)
+    lookahead = int(np.asarray(d["lookahead_frames"]).item()) if "lookahead_frames" in d else DEFAULT_LOOKAHEAD
+    buf = bytearray()
+    buf += b"LS2D"
+    buf += struct.pack("<6I", 1, n_blocks, 288, 576, lookahead, qmode)
+    buf += struct.pack(f"<{n_blocks}I", *dilations)
+
+    def _write_f16(arr: np.ndarray) -> None:
+        buf.extend(np.ascontiguousarray(arr, dtype="<f2").tobytes())
+
+    def _write_pw(arr: np.ndarray) -> None:
+        if qmode == 0:
+            _write_f16(arr)
+            return
+        flat = np.ascontiguousarray(arr, dtype=np.float32).reshape(-1)
+        n = flat.size
+        grp = 64
+        pad = (-n) % grp
+        fp = np.pad(flat, (0, pad)) if pad else flat
+        g = fp.reshape(-1, grp)
+        qmax = 7.0 if qmode == 1 else 127.0
+        mx = np.max(np.abs(g), axis=1, keepdims=True)
+        sc = np.where(mx > 0, mx / qmax, 1.0).astype("<f2")
+        buf.extend(sc.tobytes())
+        if qmode == 1:
+            q = np.clip(np.round(g / sc.astype(np.float32)), -8, 7).astype(np.int16) + 8
+            q_flat = q.reshape(-1)[:n].astype(np.uint8)
+            if n % 2 == 1:
+                q_flat = np.pad(q_flat, (0, 1))
+            packed = (q_flat[0::2] & 0x0F) | ((q_flat[1::2] & 0x0F) << 4)
+            buf.extend(packed.tobytes())
+        else:
+            q = np.clip(np.round(g / sc.astype(np.float32)), -127, 127).astype(np.int8)
+            buf.extend(q.reshape(-1)[:n].tobytes())
+
+    _write_f16(d["stem_w"]); _write_f16(d["stem_b"]); _write_f16(d["stem_ln_w"]); _write_f16(d["stem_ln_b"])
+    for b in range(n_blocks):
+        _write_f16(d[f"b{b}_dw_w"]); _write_f16(d[f"b{b}_dw_b"])
+        _write_f16(d[f"b{b}_ln_w"]); _write_f16(d[f"b{b}_ln_b"])
+        _write_pw(d[f"b{b}_pw1_w"]); _write_f16(d[f"b{b}_pw1_b"])
+        _write_pw(d[f"b{b}_pw2_w"]); _write_f16(d[f"b{b}_pw2_b"])
+        _write_f16(d[f"b{b}_gamma"])
+    _write_f16(d["out_ln_w"]); _write_f16(d["out_ln_b"])
+    _write_f16(d["v15_w"]); _write_f16(d["v15_b"])
+    _write_f16(d["r9_w"]); _write_f16(d["r9_b"])
+    _write_f16(d["mc_w"]); _write_f16(d["mc_b"])
+    out.write_bytes(buf)
     return out
 
 
@@ -244,8 +405,11 @@ class NumpyLipSyncModel:
         self.stem_ln_w = np.ascontiguousarray(weights["stem_ln_w"], dtype=np.float32)
         self.stem_ln_b = np.ascontiguousarray(weights["stem_ln_b"], dtype=np.float32)
 
+        c_dim = int(self.stem_b.shape[0])
         self.blocks: list[tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         for i, dilation in enumerate(self.dilations):
+            pw1_b = np.ascontiguousarray(weights[f"b{i}_pw1_b"], dtype=np.float32)
+            h_dim = int(pw1_b.shape[0])
             self.blocks.append(
                 (
                     dilation,
@@ -253,9 +417,9 @@ class NumpyLipSyncModel:
                     np.ascontiguousarray(weights[f"b{i}_dw_b"], dtype=np.float32),
                     np.ascontiguousarray(weights[f"b{i}_ln_w"], dtype=np.float32),
                     np.ascontiguousarray(weights[f"b{i}_ln_b"], dtype=np.float32),
-                    np.ascontiguousarray(weights[f"b{i}_pw1_w"], dtype=np.float32),
-                    np.ascontiguousarray(weights[f"b{i}_pw1_b"], dtype=np.float32),
-                    np.ascontiguousarray(weights[f"b{i}_pw2_w"], dtype=np.float32),
+                    _dequantize_pw_array(weights, f"b{i}_pw1_w", (c_dim, h_dim)),
+                    pw1_b,
+                    _dequantize_pw_array(weights, f"b{i}_pw2_w", (h_dim, c_dim)),
                     np.ascontiguousarray(weights[f"b{i}_pw2_b"], dtype=np.float32),
                     np.ascontiguousarray(weights[f"b{i}_gamma"], dtype=np.float32),
                 )

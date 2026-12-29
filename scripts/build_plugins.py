@@ -27,14 +27,19 @@ CORE_FILES = ("visemes.py", "features.py", "decode.py", "numpy_infer.py", "score
 VERSION = "0.5.0"
 
 
-def _resolve_or_build_npz(weights_arg: Path | None, repo_id: str, cache_dir: Path) -> Path:
+def _resolve_or_build_npz(
+    weights_arg: Path | None,
+    repo_id: str,
+    cache_dir: Path,
+    quant: str = "fp16",
+) -> Path:
     if weights_arg is not None:
         if not weights_arg.exists():
             raise FileNotFoundError(f"Weights file not found: {weights_arg}")
         if weights_arg.suffix.lower() == ".npz":
             return weights_arg
         out_npz = cache_dir / "lipsync_student_fp16.npz"
-        return export_npz_weights(weights_arg, out_npz, dtype="float16", compressed=False)
+        return export_npz_weights(weights_arg, out_npz, dtype="float16", quant=quant, compressed=False)
 
     env_npz = os.environ.get("LIPSYNC_2D_NPZ")
     if env_npz and Path(env_npz).exists():
@@ -45,7 +50,7 @@ def _resolve_or_build_npz(weights_arg: Path | None, repo_id: str, cache_dir: Pat
     if hf_root.is_dir():
         for cand in sorted(hf_root.glob("*/onnx/lipsync_student_offline_fp16.onnx")):
             out_npz = cache_dir / "lipsync_student_fp16.npz"
-            return export_npz_weights(cand, out_npz, dtype="float16", compressed=False)
+            return export_npz_weights(cand, out_npz, dtype="float16", quant=quant, compressed=False)
 
     from huggingface_hub import hf_hub_download
 
@@ -57,7 +62,7 @@ def _resolve_or_build_npz(weights_arg: Path | None, repo_id: str, cache_dir: Pat
         )
     )
     out_npz = cache_dir / "lipsync_student_fp16.npz"
-    return export_npz_weights(onnx_path, out_npz, dtype="float16", compressed=False)
+    return export_npz_weights(onnx_path, out_npz, dtype="float16", quant=quant, compressed=False)
 
 
 def _copy_core_package(dst_core_dir: Path) -> None:
@@ -238,6 +243,7 @@ def build_krita_zip(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build universal Blender and Krita LipSync 2D plugin ZIPs.")
     parser.add_argument("--weights", type=Path, default=None, help="Path to .npz, .onnx, or .pt weights")
+    parser.add_argument("--quant", choices=("fp16", "q8", "q4"), default="fp16", help="Bundled weight precision (fp16 ~6.4 MB, q8 ~3.4 MB, q4 ~2.0 MB)")
     parser.add_argument("--repo-id", type=str, default="Lumonopolis/lipsync-2d")
     parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "dist")
     parser.add_argument("--version", type=str, default=VERSION)
@@ -251,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     do_krita = args.krita or (not args.blender and not args.krita)
 
     with tempfile.TemporaryDirectory(prefix="lipsync_npz_") as td:
-        npz_path = _resolve_or_build_npz(args.weights, args.repo_id, Path(td))
+        npz_path = _resolve_or_build_npz(args.weights, args.repo_id, Path(td), quant=args.quant)
         if do_blender:
             bz = build_blender_zip(npz_path, args.out_dir, version=args.version, blender_bin=args.blender_bin)
             print(f"BUILT BLENDER: {bz} ({bz.stat().st_size / 1e6:.2f} MB / {bz.stat().st_size / (1024*1024):.2f} MiB)")

@@ -80,7 +80,7 @@
         {
           "action": "Download each of the twelve formats (incl. Live2D .motion3.json & AviUtl .lab)",
           "assertions": [
-            "SENT filename updates",
+            "SENT hidden initially then updates",
             "G edit in cue-based formats",
             "99-frame transparent ZIP and CRC",
             "Cubism v3 motion3 curves and 100ns PSDToolKit lab"
@@ -102,9 +102,9 @@
           ]
         },
         {
-          "action": "Load OpenUtau .ustx vocal score via Load track",
+          "action": "Load OpenUtau .ustx vocal score via Load audio / score",
           "assertions": [
-            "Instant zero-audio cues A, D, E"
+            "Instant zero-audio cues A, D, E rendered on xsheet"
           ],
           "status": "pass",
           "cues": [
@@ -112,6 +112,14 @@
             "D",
             "E"
           ]
+        },
+        {
+          "action": "Load CC-BY Japanese UTAU singing demo and toggle \u3042\u3044\u3046\u3048\u304a 5-vowel anime mode",
+          "assertions": [
+            "6 Japanese kana flashcards rendered",
+            "Exposure sheet flipped to anime vowels and restored"
+          ],
+          "status": "pass"
         },
         {
           "action": "Toggle noise on, off, auto. Select JA, ES, SWEEP, EN, Mira and Otto",
@@ -142,7 +150,8 @@
       "screenshots": [
         "qa/desktop.png",
         "qa/desktop-edit.png",
-        "qa/desktop-custom.png"
+        "qa/desktop-custom.png",
+        "qa/desktop-anime-sing.png"
       ],
       "status": "pass"
     },
@@ -223,7 +232,7 @@
         {
           "action": "Download each of the twelve formats (incl. Live2D .motion3.json & AviUtl .lab)",
           "assertions": [
-            "SENT filename updates",
+            "SENT hidden initially then updates",
             "G edit in cue-based formats",
             "99-frame transparent ZIP and CRC",
             "Cubism v3 motion3 curves and 100ns PSDToolKit lab"
@@ -245,9 +254,9 @@
           ]
         },
         {
-          "action": "Load OpenUtau .ustx vocal score via Load track",
+          "action": "Load OpenUtau .ustx vocal score via Load audio / score",
           "assertions": [
-            "Instant zero-audio cues A, D, E"
+            "Instant zero-audio cues A, D, E rendered on xsheet"
           ],
           "status": "pass",
           "cues": [
@@ -255,6 +264,14 @@
             "D",
             "E"
           ]
+        },
+        {
+          "action": "Load CC-BY Japanese UTAU singing demo and toggle \u3042\u3044\u3046\u3048\u304a 5-vowel anime mode",
+          "assertions": [
+            "6 Japanese kana flashcards rendered",
+            "Exposure sheet flipped to anime vowels and restored"
+          ],
+          "status": "pass"
         },
         {
           "action": "Toggle noise on, off, auto. Select JA, ES, SWEEP, EN, Mira and Otto",
@@ -315,8 +332,8 @@
     },
     "unity": {
       "file": "hello_studio.anim",
-      "bytes": 129905,
-      "sha256": "aead749e1b08aeea2154423b6e716707144545215b39db65ac7de026e9d06b93"
+      "bytes": 129902,
+      "sha256": "bb9f6985931bb8a549c75980ca083ffbe8e6b08a1fb527cc0305ae76cd27285a"
     },
     "godot": {
       "file": "hello_studio.tres",
@@ -330,8 +347,8 @@
     },
     "motion3": {
       "file": "hello_studio.motion3.json",
-      "bytes": 19461,
-      "sha256": "ef7376aa49932fff0a2858e908019c5a741dadd6ffe1f84516cf577f71299358"
+      "bytes": 19538,
+      "sha256": "749f7355aa2d20d9ef5659e8b867505d58cd4fbb099532c2bab16d7f32387b1a"
     },
     "lab": {
       "file": "hello_studio.lab",
@@ -359,49 +376,55 @@
       "file": "hello_studio.wav",
       "cues": 34,
       "mode": "auto",
-      "sha256": "4e30ca50ab89acb5ea0c65d308fd4e32d1eeff40c05b153a6694cee729a82e86"
+      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
+    },
+    "sing": {
+      "file": "sing_ja_demo.wav",
+      "cues": 24,
+      "mode": "auto",
+      "sha256": "4bfe5223301dbbe20640b2b51c1ba6b9f2a20019c7c67bfc6235d789e9080a8f"
     },
     "en-post-score": {
       "file": "hello_studio.wav",
       "cues": 34,
       "mode": "auto",
-      "sha256": "4e30ca50ab89acb5ea0c65d308fd4e32d1eeff40c05b153a6694cee729a82e86"
+      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
     },
     "en-on": {
       "file": "hello_studio.wav",
       "cues": 38,
       "mode": "on",
-      "sha256": "d302d479cd2e442a206421521682e729d74d98dd78c726cfc64492befed0e669"
+      "sha256": "cde0e66aae0a14c30d131024b9373f89afaf507e59d04b2e92b6f918d7546f1b"
     },
     "en-off": {
       "file": "hello_studio.wav",
       "cues": 34,
       "mode": "off",
-      "sha256": "5a1a2a3884dc2b4e011c5e4eac3de05620f2099bbe8d5ad349d17206bd8f8383"
+      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
     },
     "en-auto": {
       "file": "hello_studio.wav",
       "cues": 34,
       "mode": "auto",
-      "sha256": "4e30ca50ab89acb5ea0c65d308fd4e32d1eeff40c05b153a6694cee729a82e86"
+      "sha256": "dea80676ee7a3d74667cba9eefe13cb54f679f9c4c7530237994eb62829d48e2"
     },
     "ja": {
       "file": "ja_demo.wav",
       "cues": 35,
       "mode": "auto",
-      "sha256": "cc639cea8ce3feaf8112c7d057ab87a8884d6ff4266b78cfb9238f27c932eceb"
+      "sha256": "67aea7575d73ba3b96211ef9f1362beb14dc36187fd7a7d0de9900ccbede9ee5"
     },
     "es": {
       "file": "es_demo.wav",
       "cues": 39,
       "mode": "auto",
-      "sha256": "d73ed543fafe7fd822e4563649c0c29dca872bb7c10685689b9721f7b2b1b45a"
+      "sha256": "79d26ed27c82f59d04759d2789e5b37770993ccf2e2769468a9b68fa4e794ac3"
     },
     "sweep": {
       "file": "phoneme_sweep.wav",
       "cues": 9,
       "mode": "auto",
-      "sha256": "94ddd6bbe969e1a815ff479670e2faf7f2c9cc573b082e2ebfefdad27d3ff2ff"
+      "sha256": "6e5cad61eb45b7880856a52bba04585073d7e733399b57fe9105bee1738ca8c5"
     }
   },
   "desktop": {
@@ -461,7 +484,7 @@
           104
         ],
         "load": [
-          107,
+          171,
           36
         ],
         "mic": [
@@ -470,59 +493,71 @@
         ],
         "sample-en": [
           40,
-          24
+          23
         ],
         "sample-ja": [
           40,
-          24
+          23
         ],
         "sample-es": [
           40,
-          24
+          23
+        ],
+        "sample-sing": [
+          59,
+          23
         ],
         "sample-sweep": [
           68,
-          24
+          23
         ],
         "style-editorial": [
           59,
-          24
+          23
         ],
         "style-indie": [
           59,
-          24
+          23
         ],
         "style-custom": [
           68,
-          24
+          23
+        ],
+        "mouthSet-rhubarb": [
+          107,
+          23
+        ],
+        "mouthSet-anime": [
+          101,
+          23
         ],
         "fps-12": [
           40,
-          24
+          23
         ],
         "fps-24": [
           40,
-          24
+          23
         ],
         "fps-30": [
           40,
-          24
+          23
         ],
         "noise-auto": [
           59,
-          23
+          22
         ],
         "noise-on": [
           40,
-          23
+          22
         ],
         "noise-off": [
           49,
-          23
+          22
         ],
         "xsheet": [
           370,
-          584
+          558
         ],
         "split": [
           59,
@@ -549,11 +584,11 @@
           40
         ],
         "export-png-zip": [
-          160,
+          156,
           26
         ],
         "export-ae": [
-          174,
+          172,
           26
         ],
         "export-moho": [
@@ -561,23 +596,23 @@
           25
         ],
         "export-spine": [
-          88,
+          90,
           25
         ],
         "export-unity": [
-          88,
+          90,
           25
         ],
         "export-godot": [
-          88,
+          90,
           25
         ],
         "export-blender": [
-          160,
+          156,
           26
         ],
         "export-motion3": [
-          174,
+          172,
           26
         ],
         "export-lab": [
@@ -585,15 +620,15 @@
           25
         ],
         "export-json": [
-          88,
+          90,
           25
         ],
         "export-tsv": [
-          88,
+          90,
           25
         ],
         "export-xml": [
-          88,
+          90,
           25
         ]
       }
@@ -682,7 +717,7 @@
           104
         ],
         "load": [
-          107,
+          171,
           36
         ],
         "mic": [
@@ -691,59 +726,71 @@
         ],
         "sample-en": [
           40,
-          24
+          23
         ],
         "sample-ja": [
           40,
-          24
+          23
         ],
         "sample-es": [
           40,
-          24
+          23
+        ],
+        "sample-sing": [
+          59,
+          23
         ],
         "sample-sweep": [
           68,
-          24
+          23
         ],
         "style-editorial": [
           59,
-          24
+          23
         ],
         "style-indie": [
           59,
-          24
+          23
         ],
         "style-custom": [
           68,
-          24
+          23
+        ],
+        "mouthSet-rhubarb": [
+          107,
+          23
+        ],
+        "mouthSet-anime": [
+          101,
+          23
         ],
         "fps-12": [
           40,
-          24
+          23
         ],
         "fps-24": [
           40,
-          24
+          23
         ],
         "fps-30": [
           40,
-          24
+          23
         ],
         "noise-auto": [
           59,
-          23
+          22
         ],
         "noise-on": [
           40,
-          23
+          22
         ],
         "noise-off": [
           49,
-          23
+          22
         ],
         "xsheet": [
           370,
-          584
+          558
         ],
         "split": [
           59,
@@ -770,11 +817,11 @@
           40
         ],
         "export-png-zip": [
-          160,
+          156,
           26
         ],
         "export-ae": [
-          174,
+          172,
           26
         ],
         "export-moho": [
@@ -782,23 +829,23 @@
           25
         ],
         "export-spine": [
-          88,
+          90,
           25
         ],
         "export-unity": [
-          88,
+          90,
           25
         ],
         "export-godot": [
-          88,
+          90,
           25
         ],
         "export-blender": [
-          160,
+          156,
           26
         ],
         "export-motion3": [
-          174,
+          172,
           26
         ],
         "export-lab": [
@@ -806,15 +853,15 @@
           25
         ],
         "export-json": [
-          88,
+          90,
           25
         ],
         "export-tsv": [
-          88,
+          90,
           25
         ],
         "export-xml": [
-          88,
+          90,
           25
         ]
       }
@@ -827,7 +874,7 @@
   "mobile": {
     "layout": {
       "scrollWidth": 390,
-      "height": 2825,
+      "height": 2887,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],
@@ -881,7 +928,7 @@
           82
         ],
         "load": [
-          107,
+          171,
           44
         ],
         "mic": [
@@ -890,46 +937,58 @@
         ],
         "sample-en": [
           44,
-          45
+          44
         ],
         "sample-ja": [
           44,
-          45
+          44
         ],
         "sample-es": [
           44,
-          45
+          44
+        ],
+        "sample-sing": [
+          52,
+          44
         ],
         "sample-sweep": [
-          62,
-          45
+          59,
+          44
         ],
         "style-editorial": [
-          54,
-          45
+          52,
+          44
         ],
         "style-indie": [
-          54,
-          45
+          52,
+          44
         ],
         "style-custom": [
-          62,
-          45
+          59,
+          44
+        ],
+        "mouthSet-rhubarb": [
+          91,
+          44
+        ],
+        "mouthSet-anime": [
+          86,
+          44
         ],
         "fps-12": [
           44,
-          45
+          44
         ],
         "fps-24": [
           44,
-          45
+          44
         ],
         "fps-30": [
           44,
-          45
+          44
         ],
         "noise-auto": [
-          54,
+          52,
           44
         ],
         "noise-on": [
@@ -937,7 +996,7 @@
           44
         ],
         "noise-off": [
-          46,
+          44,
           44
         ],
         "xsheet": [
@@ -1036,7 +1095,7 @@
     },
     "custom_layout": {
       "scrollWidth": 390,
-      "height": 2925,
+      "height": 2987,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],
@@ -1126,7 +1185,7 @@
           82
         ],
         "load": [
-          107,
+          171,
           44
         ],
         "mic": [
@@ -1135,46 +1194,58 @@
         ],
         "sample-en": [
           44,
-          45
+          44
         ],
         "sample-ja": [
           44,
-          45
+          44
         ],
         "sample-es": [
           44,
-          45
+          44
+        ],
+        "sample-sing": [
+          52,
+          44
         ],
         "sample-sweep": [
-          62,
-          45
+          59,
+          44
         ],
         "style-editorial": [
-          54,
-          45
+          52,
+          44
         ],
         "style-indie": [
-          54,
-          45
+          52,
+          44
         ],
         "style-custom": [
-          62,
-          45
+          59,
+          44
+        ],
+        "mouthSet-rhubarb": [
+          91,
+          44
+        ],
+        "mouthSet-anime": [
+          86,
+          44
         ],
         "fps-12": [
           44,
-          45
+          44
         ],
         "fps-24": [
           44,
-          45
+          44
         ],
         "fps-30": [
           44,
-          45
+          44
         ],
         "noise-auto": [
-          54,
+          52,
           44
         ],
         "noise-on": [
@@ -1182,7 +1253,7 @@
           44
         ],
         "noise-off": [
-          46,
+          44,
           44
         ],
         "xsheet": [

@@ -70,6 +70,30 @@ LS2D_EXPORT void ls2d_fp16_to_f32(const uint16_t *src, float *dst, int count) {
     }
 }
 
+LS2D_EXPORT void ls2d_q4_g64_to_f32(const uint8_t *packed, const uint16_t *scales_fp16, float *dst, int count) {
+    if (!packed || !scales_fp16 || !dst || count <= 0) {
+        return;
+    }
+    const int grp = 64;
+    for (int i = 0; i < count; ++i) {
+        float sc = fp16_to_f32(scales_fp16[i / grp]);
+        uint8_t b = packed[i >> 1];
+        int q = ((i & 1) == 0) ? ((int)(b & 0x0Fu) - 8) : ((int)((b >> 4) & 0x0Fu) - 8);
+        dst[i] = (float)q * sc;
+    }
+}
+
+LS2D_EXPORT void ls2d_q8_g64_to_f32(const int8_t *qvals, const uint16_t *scales_fp16, float *dst, int count) {
+    if (!qvals || !scales_fp16 || !dst || count <= 0) {
+        return;
+    }
+    const int grp = 64;
+    for (int i = 0; i < count; ++i) {
+        float sc = fp16_to_f32(scales_fp16[i / grp]);
+        dst[i] = (float)qvals[i] * sc;
+    }
+}
+
 /* C[M, N] = A[M, K] @ B[K, N] + bias[N] (row-major) */
 static void gemm_bias(
     const float *A,

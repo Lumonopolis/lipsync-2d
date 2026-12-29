@@ -26,3 +26,10 @@ if (srcDir) {
     }
   }
 }
+
+const simdSrc = path.join(rootDir, "..", "packages", "lipsync-2d-web", "wasm", "lipsync2d_simd.wasm");
+if (fs.existsSync(simdSrc)) {
+  const simdDstDir = path.join(rootDir, "public", "wasm");
+  fs.mkdirSync(simdDstDir, { recursive: true });
+  fs.copyFileSync(simdSrc, path.join(simdDstDir, "lipsync2d_simd.wasm"));
+}

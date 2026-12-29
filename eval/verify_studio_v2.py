@@ -53,15 +53,24 @@ class StudioHTTPHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def start_server() -> tuple[socketserver.TCPServer, int]:
+    import sys
+
+    sys.path.insert(0, str(ROOT / "python"))
+    from lipsync_2d.numpy_infer import export_ls2d_weights
+
     offline_onnx = Path(
         hf_hub_download("Lumonopolis/lipsync-2d", "onnx/lipsync_student_offline_fp16.onnx", repo_type="model")
     )
     stream_onnx = Path(
         hf_hub_download("Lumonopolis/lipsync-2d", "onnx/lipsync_student_streaming_fp16.onnx", repo_type="model")
     )
+    ls2d_cache = Path(tempfile.gettempdir()) / "lipsync2d_qa_fp16.ls2d"
+    if not ls2d_cache.exists():
+        export_ls2d_weights(offline_onnx, ls2d_cache, quant="fp16")
 
     class Handler(StudioHTTPHandler):
         model_map = {
+            "/models/lipsync2d.ls2d": ls2d_cache,
             "/models/lipsync2d.onnx": offline_onnx,
             "/models/lipsync2d_stream.onnx": stream_onnx,
         }
@@ -250,9 +259,13 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     page.evaluate("document.fonts.ready")
     assert initial["fps"] == 24 and initial["cuesCount"] == 34
     assert not [url for url, status in resources if status >= 400]
-    for path in ("lipsync2d.onnx", "lipsync2d_stream.onnx", ".wasm"):
-        assert any(url.endswith(path) and status == 200 for url, status in resources)
-    assert "WASM" in page.inner_text("#sheet footer").upper()
+    for path in ("lipsync2d.ls2d", "lipsync2d_simd.wasm"):
+        assert any(url.endswith(path) and status == 200 for url, status in resources), (path, resources)
+    footer_txt = page.inner_text("#sheet footer")
+    assert "WASM-SIMD" in footer_txt.upper(), footer_txt
+    import re as _re
+    m_lat = _re.search(r"([0-9.]+)\s*ms/frame", footer_txt)
+    assert m_lat and float(m_lat.group(1)) <= 0.70, f"Expected <=0.70 ms/frame in Browser WASM-SIMD, got: {footer_txt}"
     initial_layout = layout(page, mobile)
     if not mobile:
         assert initial_layout["height"] <= 900, initial_layout
@@ -400,11 +413,15 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     page.wait_for_function("document.querySelector('.rig-mouth').naturalWidth===64")
     record("Load base character, individual X sprite, then nine-mouth PNG strip",
            "Custom name hero_char", "Individual sprite replaced", "64 px cells decoded")
+    assert page.locator("#sent").count() == 0, "SENT output should be hidden before first export"
+    if not mobile:
+        dl_heights = page.locator(".formats .dl").evaluate_all("els => els.map(e => e.getBoundingClientRect().height)")
+        assert dl_heights and max(dl_heights) <= 30, f"Desktop Deliver buttons wrapped: {dl_heights}"
     exports = verify_exports(page, activate)
-    record("Download each of the twelve formats (incl. Live2D .motion3.json & AviUtl .lab)", "SENT filename updates", "G edit in cue-based formats",
+    record("Download each of the twelve formats (incl. Live2D .motion3.json & AviUtl .lab)", "SENT hidden initially then updates", "G edit in cue-based formats",
            "99-frame transparent ZIP and CRC", "Cubism v3 motion3 curves and 100ns PSDToolKit lab", formats=list(exports))
 
-    # Exercise vocal-synth .ustx score upload directly through Load track -> instant cues & export
+    # Exercise vocal-synth .ustx score upload directly through Load audio / score -> instant cues on xsheet
     ustx_file = directory / "miku_chorus.ustx"
     ustx_file.write_text(
         "name: Miku\nresolution: 480\ntempos:\n  - position: 0\n    bpm: 120\n"
@@ -416,8 +433,27 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     upload("#load", "track-file", ustx_file)
     score_state = state("s.audioFileName==='miku_chorus.ustx' && s.cuesCount===3")
     assert [c["value"] for c in score_state["cues"]] == ["A", "D", "E"], score_state["cues"]
-    record("Load OpenUtau .ustx vocal score via Load track", "Instant zero-audio cues A, D, E",
+    assert page.locator("#xsheet [data-cue]").count() == 3, "Score cues should render on xsheet without audio"
+    record("Load OpenUtau .ustx vocal score via Load audio / score", "Instant zero-audio cues A, D, E rendered on xsheet",
            cues=[c["value"] for c in score_state["cues"]])
+
+    # Exercise CC-BY Japanese UTAU singing sample + あいうえお 5-vowel anime mode
+    activate("[data-style=indie]")
+    state("s.vectorStyle==='indie'")
+    activate("[data-sample=sing]")
+    read("sing", "sing_ja_demo.wav")
+    activate("[data-mouth-set=anime]")
+    state("s.mouthSet==='anime' && s.cuesCount>0")
+    assert page.locator("#chart button").count() == 6, "Anime mode should show 6 kana flashcards"
+    kana_texts = page.locator("#chart .letter.kana").all_text_contents()
+    assert kana_texts == ["ん", "あ", "い", "う", "え", "お"], kana_texts
+    if not mobile:
+        capture("-anime-sing", full=False)
+    activate("[data-mouth-set=rhubarb]")
+    state("s.mouthSet==='rhubarb'")
+    assert page.locator("#chart button").count() == 9
+    record("Load CC-BY Japanese UTAU singing demo and toggle あいうえお 5-vowel anime mode",
+           "6 Japanese kana flashcards rendered", "Exposure sheet flipped to anime vowels and restored")
 
     activate("[data-sample=en]")
     read("en-post-score", "hello_studio.wav")

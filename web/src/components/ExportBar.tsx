@@ -22,6 +22,7 @@ interface ExportBarProps {
   frames: readonly FramePrediction[];
   duration: number;
   fps: TimelineFps;
+  mouthSet?: "rhubarb" | "anime";
   soundFile: string;
   onExportPngZip: () => Promise<string | undefined>;
 }
@@ -43,6 +44,7 @@ export function ExportBar({
   frames,
   duration,
   fps,
+  mouthSet = "rhubarb",
   soundFile,
   onExportPngZip,
 }: ExportBarProps) {
@@ -52,13 +54,13 @@ export function ExportBar({
 
   const [sent, setSent] = useState({ key: "", file: "" });
   const formats = [
-    { key: "ae", label: "AE .jsx", title: "After Effects ExtendScript (.jsx)", file: `${baseName}_ae.jsx`, save: (file: string) => downloadText(file, toAfterEffectsJsx(cues, fps), "application/javascript") },
-    { key: "moho", label: "Moho .dat", title: "Moho / OpenToonz (.dat)", file: `${baseName}.dat`, save: (file: string) => downloadText(file, toMohoDat(cues, fps), "text/plain") },
+    { key: "ae", label: "AE .jsx", title: "After Effects ExtendScript (.jsx)", file: `${baseName}_ae.jsx`, save: (file: string) => downloadText(file, toAfterEffectsJsx(cues, fps, "Mouth", true, mouthSet), "application/javascript") },
+    { key: "moho", label: "Moho .dat", title: "Moho / OpenToonz (.dat)", file: `${baseName}.dat`, save: (file: string) => downloadText(file, toMohoDat(cues, fps, false, mouthSet), "text/plain") },
     { key: "spine", label: "Spine", title: "Spine 2D 4.x JSON", file: `${baseName}_spine.json`, save: (file: string) => downloadText(file, toSpineJson(cues, baseName), "application/json") },
     { key: "unity", label: "Unity", title: "Unity AnimationClip (.anim)", file: `${baseName}.anim`, save: (file: string) => downloadText(file, toUnityAnim(cues, frames, fps, baseName), "text/yaml") },
     { key: "godot", label: "Godot", title: "Godot 4 .tres", file: `${baseName}.tres`, save: (file: string) => downloadText(file, toGodotTres(cues, duration), "text/plain") },
     { key: "blender", label: "Blender", title: "Blender 5 .py", file: `${baseName}_blender.py`, save: (file: string) => downloadText(file, toBlenderPython(cues, fps), "text/x-python;charset=utf-8") },
-    { key: "motion3", label: "Live2D .motion3", title: "Live2D Cubism 3/4/5 .motion3.json", file: `${baseName}.motion3.json`, save: (file: string) => downloadText(file, toLive2DMotion3Json(frames, cues, fps), "application/json") },
+    { key: "motion3", label: "Live2D .motion3", title: "Live2D Cubism 3/4/5 .motion3.json", file: `${baseName}.motion3.json`, save: (file: string) => downloadText(file, toLive2DMotion3Json(frames, cues, fps, true, mouthSet === "anime"), "application/json") },
     { key: "lab", label: "AviUtl .lab", title: "AviUtl2 / PSDToolKit 5-vowel .lab", file: `${baseName}.lab`, save: (file: string) => downloadText(file, toPsdToolkitLab(cues), "text/plain") },
     { key: "json", label: "JSON", title: "Rhubarb JSON", file: `${baseName}.json`, save: (file: string) => downloadText(file, toRhubarbJson(cues, duration, soundFile), "application/json") },
     { key: "tsv", label: "TSV", title: "Rhubarb TSV", file: `${baseName}.tsv`, save: (file: string) => downloadText(file, toRhubarbTsv(cues), "text/tab-separated-values") },
@@ -79,20 +81,24 @@ export function ExportBar({
     <section id="deliver" className="xs" aria-label="Deliver">
       <div>
         <span className="lg">Deliver</span>
-        <span className="lg">Sent</span>
-        <output className="kl" id="sent" title={sent.file}>{sent.file}</output>
+        {sent.file && (
+          <>
+            <span className="lg">Sent</span>
+            <output className="kl" id="sent" title={sent.file}>{sent.file}</output>
+          </>
+        )}
       </div>
       <div className="formats">
-        <button data-export="png-zip" className={sent.key === "png-zip" ? "box on" : "box"}
+        <button data-export="png-zip" className={sent.key === "png-zip" ? "dl done" : "dl"}
           title="Transparent PNG sequence and cues.json · original vector or custom rig"
           disabled={!hasCues || exportingZip} onClick={zip}>
-          <i/>{exportingZip ? "Rendering…" : "PNG seq · zip"}
+          <i aria-hidden/>{exportingZip ? "Rendering…" : "PNG seq · zip"}
         </button>
         {formats.map(({ key, label, title, file, save }) => (
-          <button key={key} data-export={key} className={sent.key === key ? "box on" : "box"}
-            title={title} disabled={(key === "live2d" || key === "motion3") ? !frames.length : !hasCues}
+          <button key={key} data-export={key} className={sent.key === key ? "dl done" : "dl"}
+            title={title} disabled={key === "motion3" ? !frames.length : !hasCues}
             onClick={() => { save(file); setSent({ key, file }); }}>
-            <i/>{label}
+            <i aria-hidden/>{label}
           </button>
         ))}
       </div>
