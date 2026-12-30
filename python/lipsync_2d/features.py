@@ -374,7 +374,7 @@ def extract_robust_log_mel_np(
     raw_mel = (power @ mel_fb.T).astype(np.float32)
     sb_pow = np.mean(power[:, speech_bins], axis=1, dtype=np.float64)
     sub_pow = np.mean(power[:, sub_bins], axis=1, dtype=np.float64)
-    p_low = _linear_quantile(sb_pow, 0.15)
+    p_low = _linear_quantile(sb_pow, 0.03)
     p_hi = _linear_quantile(sb_pow, 0.90)
     clip_snr_db = 10.0 * math.log10((p_hi + 1e-12) / (p_low + 1e-12))
 
@@ -482,7 +482,7 @@ def extract_robust_log_mel_np(
         hard_ns = (
             (sbs50 < sub_extreme_db)
             | ((sbs50 < sub_hard_db) & (flx50 < 0.22))
-            | ((ent50 < 0.36) & (flx50 < 0.20))
+            | ((ent50 < 0.36) & (flx50 < 0.20) & (syl_prom < 6.0))
             | ((ent50 > 0.87) & (flx50 < 0.20))
         )
         soft_ns = (

@@ -614,4 +614,37 @@ describe("Vocal synth score parsers, Cubism .motion3.json, PSDToolKit .lab, and 
     const directKana = decodeAnimeCues(flat15, { kana: true, totalDurationSec: tl.duration });
     expect(directKana.some((c) => c.value === "あ")).toBe(true);
   });
+
+  it("preserves sustained vowels in short vocal-dense excerpts while suppressing pure tonal BGM", () => {
+    const extractor = new LogMelExtractor();
+    const sr = 16000;
+    const nV = Math.floor(1.8 * sr);
+    const nB = Math.floor(0.15 * sr);
+    const shortSing = new Float32Array(2 * nB + 2 * nV);
+    for (let seg = 0; seg < 2; seg++) {
+      const base = seg * (nB + nV) + nB;
+      for (let i = 0; i < nV; i++) {
+        const t = i / sr;
+        shortSing[base + i] = 0.3 * Math.sin(2 * Math.PI * 520 * t) + 0.12 * Math.sin(2 * Math.PI * 2600 * t);
+      }
+    }
+    const autoRes = extractor.extractRobust(shortSing, "auto", "fixed");
+    expect(autoRes.denoiseStrength).toBe(0);
+    expect(Array.from(autoRes.hardNonSpeech).reduce((a, b) => a + b, 0)).toBe(0);
+
+    const onRes = extractor.extractRobust(shortSing, "on", "fixed");
+    let vowelMuted = 0;
+    for (let f = 25; f < 80; f++) vowelMuted += onRes.hardNonSpeech[f]!;
+    expect(vowelMuted).toBe(0);
+
+    const fluteBgm = new Float32Array(3 * sr);
+    for (let i = 0; i < fluteBgm.length; i++) {
+      const t = i / sr;
+      fluteBgm[i] = 0.35 * Math.sin(2 * Math.PI * 784 * t) + 0.07 * Math.sin(2 * Math.PI * 1568 * t);
+    }
+    const bgmRes = extractor.extractRobust(fluteBgm, "auto", "fixed");
+    expect(bgmRes.denoiseStrength).toBe(1);
+    const bgmMutedFrac = Array.from(bgmRes.hardNonSpeech).reduce((a, b) => a + b, 0) / bgmRes.hardNonSpeech.length;
+    expect(bgmMutedFrac).toBeGreaterThan(0.9);
+  });
 });

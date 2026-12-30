@@ -174,3 +174,21 @@ def test_robust_mel_sanitizes_nonfinite_and_preserves_clean_low_f0_voice() -> No
     res_male = extract_robust_log_mel_np(wav, denoise="auto")
     assert res_male.denoise_strength == 0.0
 
+    sr = 16000
+    t_v = np.arange(int(1.8 * sr), dtype=np.float32) / sr
+    sung_i = (0.30 * np.sin(2 * np.pi * 520 * t_v) + 0.12 * np.sin(2 * np.pi * 2600 * t_v)).astype(np.float32)
+    breath = np.zeros(int(0.15 * sr), dtype=np.float32)
+    short_sing = np.concatenate([breath, sung_i, breath, sung_i])
+    res_short_auto = extract_robust_log_mel_np(short_sing, denoise="auto")
+    assert res_short_auto.denoise_strength == 0.0, f"Short vocal-dense excerpt falsely triggered denoise: {res_short_auto}"
+    assert int(res_short_auto.hard_non_speech.sum()) == 0
+
+    res_short_on = extract_robust_log_mel_np(short_sing, denoise="on")
+    assert int(res_short_on.hard_non_speech[25:80].sum()) == 0
+
+    t_bgm = np.arange(int(3.0 * sr), dtype=np.float32) / sr
+    flute_bgm = (0.35 * np.sin(2 * np.pi * 784 * t_bgm) + 0.07 * np.sin(2 * np.pi * 1568 * t_bgm)).astype(np.float32)
+    res_bgm = extract_robust_log_mel_np(flute_bgm, denoise="auto")
+    assert res_bgm.denoise_strength == 1.0
+    assert float(res_bgm.hard_non_speech.mean()) > 0.90
+

@@ -511,7 +511,7 @@ export class LogMelExtractor {
       sbLog[t] = Math.log(fSum / nFormant + 1e-9);
     }
 
-    const pLow = linearQuantile(sbPow, 0.15);
+    const pLow = linearQuantile(sbPow, 0.03);
     const pHi = linearQuantile(sbPow, 0.9);
     const clipSnrDb = 10 * Math.log10((pHi + 1e-12) / (pLow + 1e-12));
 
@@ -674,7 +674,7 @@ export class LogMelExtractor {
         if (
           sbs50 < subExtremeDb ||
           (sbs50 < subHardDb && flx50 < 0.22) ||
-          (ent50 < 0.36 && flx50 < 0.2) ||
+          (ent50 < 0.36 && flx50 < 0.2 && sylMax < 6.0) ||
           (ent50 > 0.87 && flx50 < 0.2)
         ) {
           hardNonSpeech[t] = 1;

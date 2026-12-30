@@ -119,7 +119,7 @@
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
             "SING <=1.50 ms/frame on desktop",
-            "sing_demo 56 -> 44 -> 56 and ja_demo 35 -> 32 -> 35 restored exactly",
+            "sing_demo 48 -> 36 -> 48 and ja_demo 35 -> 32 -> 35 restored exactly",
             "Manual edits preserved across preset switches; Reset restores active preset"
           ],
           "status": "pass"
@@ -274,7 +274,7 @@
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
             "SING <=1.50 ms/frame on desktop",
-            "sing_demo 56 -> 44 -> 56 and ja_demo 35 -> 32 -> 35 restored exactly",
+            "sing_demo 48 -> 36 -> 48 and ja_demo 35 -> 32 -> 35 restored exactly",
             "Manual edits preserved across preset switches; Reset restores active preset"
           ],
           "status": "pass"
@@ -386,9 +386,9 @@
     },
     "sing": {
       "file": "sing_demo.wav",
-      "cues": 56,
+      "cues": 48,
       "mode": "auto",
-      "sha256": "9896abb280c560c6e8598e0731c98d70075c3e11a83166a165693314a313330f"
+      "sha256": "96d0c7deb3d0c5734f11a84592cedfcd88a7e9ac5336fa638bb9170eabb917b2"
     },
     "ja-roundtrip": {
       "file": "ja_demo.wav",
@@ -406,7 +406,7 @@
       "file": "hello_studio.wav",
       "cues": 36,
       "mode": "on",
-      "sha256": "4d0548da44dab1870a8737964cce6e0b78d91d6a8293c89166d7b4afcd73a5f9"
+      "sha256": "97af3d0c9bb344b1f2fadd6f54a1f60885680db3235fb17d55c515ee70c3ed58"
     },
     "en-off": {
       "file": "hello_studio.wav",

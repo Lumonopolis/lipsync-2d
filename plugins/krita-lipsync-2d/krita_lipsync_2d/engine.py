@@ -750,7 +750,7 @@ def analyze_wav_native(
     clean_mel = raw_mel
 
     if denoise != "off":
-        p_low = _linear_quantile(sb_pow, 0.15)
+        p_low = _linear_quantile(sb_pow, 0.03)
         p_hi = _linear_quantile(sb_pow, 0.90)
         clip_snr_db = 10.0 * math.log10((p_hi + 1e-12) / (p_low + 1e-12))
 
@@ -845,7 +845,7 @@ def analyze_wav_native(
                 hard_ns[t] = (
                     (sbs50 < sub_extreme_db)
                     or ((sbs50 < sub_hard_db) and (flx50 < 0.22))
-                    or ((ent50 < 0.36) and (flx50 < 0.20))
+                    or ((ent50 < 0.36) and (flx50 < 0.20) and (syl_prom < 6.0))
                     or ((ent50 > 0.87) and (flx50 < 0.20))
                 )
                 soft_ns[t] = (
