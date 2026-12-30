@@ -2,14 +2,14 @@
 
 Real-time 2D lip-sync for seven languages and Vocaloid or anime singing, packed into a `1.85 MiB` quantized model (`6.55 MiB` FP16, Apache-2.0). It runs inside a `27 KB` browser WebAssembly kernel at under half a millisecond per frame, ships as self-contained `<2 MB` offline plugins for Blender and Krita, and bridges OpenUtau, SynthV, UTAU, and VOCALOID scores straight into twelve 2D animation formats.
 
-**Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (28.6 s, EN/JA/ES audio)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
+**Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (19.8 s, Singing + .ustx + EN/JA audio)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
 
 <p align="center">
   <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">
-    <img src="docs/assets/lipsync-2d-showcase.webp" alt="lipsync-2d Browser Studio — animated preview of the night light table, exposure sheet editing, custom character rig, and After Effects export — click to watch full film with audio" width="100%" />
+    <img src="docs/assets/lipsync-2d-showcase.webp" alt="lipsync-2d v0.5.0 Browser Studio — animated preview of Japanese anime singing in 5-vowel あいうえお mode, 0 ms OpenUtau .ustx score import, English and Japanese dialogue, and Live2D/AviUtl/Blender exports — click to watch full film with audio" width="100%" />
   </a>
   <br />
-  <em>Silent preview — <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">click to watch the full 28.6 s film with EN/JA/ES audio</a> · <a href="https://lumonopolis.github.io/lipsync-2d/">Open Studio</a></em>
+  <em>Silent preview — <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">click to watch the full 19.8 s v0.5.0 film with singing and EN/JA dialogue audio</a> · <a href="https://lumonopolis.github.io/lipsync-2d/">Open Studio</a></em>
 </p>
 
 ## Why use it
