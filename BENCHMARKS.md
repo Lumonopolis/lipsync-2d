@@ -26,6 +26,22 @@ Evaluated identically across all vowel and silence/bilabial closure frames (`N, 
 | **TIMIT Speech `0 st` (`90` spk, `8,505` frames)** | `0.663 / 0.655` (`82.3%`) | `0.704 / 0.671` (`93.8%`) | **`0.714 / 0.680` (`94.6%`)** | **`0.714 / 0.681` (`94.5%`)** |
 | **TIMIT Speech `+4 st` (`90` spk, `8,505` frames)** | `0.605 / 0.587` (`79.0%`) | `0.610 / 0.572` (`92.1%`) | **`0.625 / 0.586` (`93.3%`)** | **`0.625 / 0.585` (`93.3%`)** |
 
+### Scope & runtime trade-offs vs `tsubaki39/pyoko v0.6.0` (`pyoko-web`, `TonePrism v1`)
+
+`tsubaki39/pyoko v0.6.0` (MIT/Apache-2.0, `1.53M`-param causal Conv1D in `1.57 MiB` `Q8_0` GGUF bundled inside a `1.70 MiB` Rust/WASM `AudioWorklet` + C FFI) targets **real-time continuous Live2D/VRM streaming** from live TTS or microphone audio, whereas `lipsync-2d v0.5.0` targets **offline and real-time 2D animation keyframing, singing/MV production, and DCC pipelines**. Measured head-to-head in Node.js on the same Mac M4 Max CPU:
+
+| Dimension | `tsubaki39/pyoko v0.6.0` (`TonePrism v1`) | `lipsync-2d v0.5.0` (`Q4_g64`) |
+| --- | --- | --- |
+| **Streaming lookahead & cadence** | **`10 ms` (`1` tick), `100 Hz` continuous** | `40 ms`, `50 Hz` (`20 ms` frame) |
+| **All-in-one WASM payload** | **`1.70 MiB`** (`pyoko.wasm` incl. `1.57 MiB` GGUF) | `1.88 MiB` (`26.5 KiB` SIMD128 WASM + `1.85 MiB` `.ls2d`) |
+| **Node WASM speed (4 s EN/JA speech)** | `165–190 ms` (`21.6–23.8×` RT, `10 ms` streaming) | **`105–110 ms` offline (`37×` RT)** / `170–294 ms` 20 ms chunks |
+| **Real studio singing (*Cortéz — Feel*, `6.9 s`)** | `53.6%` open; `speech` gate slams mouth shut (`open=0.00`) for **`1.04 s`** mid-sustained note (`4.44–5.48 s`, `"cry"`) | **`70.8%` open**; holds sustained `"cry"` (`3.98–5.04 s` `a`/`D`) cleanly |
+| **Japanese 5-vowel speech (`ja_demo.wav`)** | `85.7%` open, smooth continuous Live2D/VRM curves (`91.5%` open-vowel agreement with `lipsync-2d`) | `73.0%` open with crisp bilabial/consonant closures for discrete exposure sheets |
+| **Viseme vocabulary & languages** | 5 vowels + bilabial closure + `open`/`form` (ZH/JA/EN); no `f/v` (`G`), `l` (`H`), or 9-shape charts | **9 Rhubarb/Preston Blair + 15 Oculus + 6 anime cards** across **7 languages** (EN/ES/FR/DE/ZH/KO/JA) |
+| **Native integrations & bridges** | **Rust crate (`pyoko`), C ABI (`pyoko-c`), `AudioWorklet` (`pyoko-web`)** | **Blender 4.3–5.2+ GPv3, Krita 5.x, OpenUtau/SynthV/UTAU/VOCALOID scores, 12 exports, OpenToonz CLI, `--denoise`** |
+
+If you only need ultra-low-latency (`10 ms` lookahead) live streaming of continuous Live2D/VRM mouth curves in Rust, C, or a Web `AudioWorklet` on spoken ZH/JA/EN audio, `pyoko` is lighter and simpler. For singing audio, full 9-shape/15-viseme consonant accuracy (`f/v`, `l`, `p/b/m`), vocal-synth score import, or offline Blender/Krita/OpenToonz/AE/Live2D/AviUtl keyframing, `lipsync-2d v0.5.0` holds a large measured margin.
+
 ## 2. Human-Annotated TIMIT Phonemes (Zero Teacher Overlap vs `Rhubarb v1.14.0`)
 
 Evaluated zero-shot across `90` distinct balanced speakers (`45` Male / `45` Female, 1 utterance per speaker from `kylelovesllms/timit_asr` official `test` split, hand-annotated 61-phone timestamps mapped to the 9 Rhubarb shapes `X, A–H`), comparing `lipsync-2d v0.5.0` (`6.55 MiB` FP16 ONNX) against `v0.4.0` and **Official Rhubarb Lip Sync `v1.14.0`** (`-r phonetic --extendedShapes GHX`, see [eval/bench_timit_rhubarb.py](eval/bench_timit_rhubarb.py) and [eval/results_timit_rhubarb.json](eval/results_timit_rhubarb.json)):

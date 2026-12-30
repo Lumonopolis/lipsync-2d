@@ -84,7 +84,7 @@ On zero-shot human-annotated TIMIT speech (90 balanced 45M/45F speakers, zero tr
 | Singing `lem-singing-corpus` Val Direct 6-Class F1 ↑ | **0.922** (`0.933` Q4) | 0.496 (`pyoko TonePrism v1`) | **+42.5 pts** |
 | Singing `VocalSet 1.1` Unseen 4 Singers F1 (`R9→A6`) ↑ | **0.901** (`99.6%` open) | 0.234 (`lipsync-2d v0.4`) | **+66.7 pts** |
 
-Full singing tables, head-to-head comparisons against `pyoko` and `Rhubarb`, 7-language scores (3,600 utterances), `Q4_g64`/`Q8_g64`/`FP16` quantization deltas, noisy/BGM benchmarks, latency, and headless DCC checks live in [BENCHMARKS.md](BENCHMARKS.md) and [MODEL_CARD.md](MODEL_CARD.md).
+Full singing tables, head-to-head comparisons against `pyoko v0.6.0` and `Rhubarb v1.14.0`, 7-language scores (3,600 utterances), `Q4_g64`/`Q8_g64`/`FP16` quantization deltas, noisy/BGM benchmarks, latency, and headless DCC checks live in [BENCHMARKS.md](BENCHMARKS.md) and [MODEL_CARD.md](MODEL_CARD.md). If you only want ultra-low-latency (`10 ms` lookahead) live streaming of continuous Live2D/VRM curves in Rust, C, or a Web `AudioWorklet` on spoken ZH/JA/EN audio, [`tsubaki39/pyoko`](https://github.com/tsubaki39/pyoko) is lighter and built specifically for that loop; reach for `lipsync-2d` when you need singing, full 9-shape/15-viseme consonants, vocal-synth score bridges, or Blender/Krita/12-format animation exports.
 
 ## Limitations and license
 
