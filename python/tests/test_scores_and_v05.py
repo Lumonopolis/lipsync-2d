@@ -411,6 +411,57 @@ def test_hf_config_json_generation(tmp_path: Path) -> None:
     assert cfg["anime_vowels"] == ["N", "a", "i", "u", "e", "o"]
     assert "offline_fp16" in cfg["onnx_files"]
 
+    repo_root = Path(__file__).resolve().parents[2]
+    root_cfg = json.loads((repo_root / "config.json").read_text(encoding="utf-8"))
+    assert root_cfg == cfg
+
+    card_text = (repo_root / "MODEL_CARD.md").read_text(encoding="utf-8")
+    assert "\nlibrary_name: onnx\n" in card_text
+
+
+def test_hf_staging_and_download_helper_fetch_config_json(tmp_path: Path, monkeypatch) -> None:
+    import importlib.util
+    import sys
+    import types
+
+    from lipsync_2d.cli import resolve_model_path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("stage_hf_model", repo_root / "scripts" / "stage_hf_model.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    art = tmp_path / "artifacts"
+    for rel in mod.REQUIRED_WEIGHT_FILES:
+        p = art / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"stub")
+    out = tmp_path / "hf_stage"
+    staged = mod.stage_hf_model(art, out, repo_root=repo_root)
+    assert "config.json" in staged
+    assert "README.md" in staged
+    assert (out / "config.json").is_file()
+    assert "\nlibrary_name: onnx\n" in (out / "README.md").read_text(encoding="utf-8")
+
+    calls: list[tuple[str, str, str]] = []
+
+    def _fake_download(*, repo_id: str, filename: str, repo_type: str = "model", **_kwargs) -> str:
+        calls.append((repo_id, filename, repo_type))
+        fp = tmp_path / "cache" / filename
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(b"ok")
+        return str(fp)
+
+    monkeypatch.delenv("LIPSYNC_2D_MODEL", raising=False)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(hf_hub_download=_fake_download))
+    resolved = resolve_model_path(None, "Lumonopolis/lipsync-2d", variant="fp16")
+    assert resolved.is_file()
+    assert calls == [
+        ("Lumonopolis/lipsync-2d", "config.json", "model"),
+        ("Lumonopolis/lipsync-2d", "onnx/lipsync_student_offline_fp16.onnx", "model"),
+    ]
+
 
 def test_real_openutau_yamldotnet_ustx_zero_indent_and_pitch_data(tmp_path: Path) -> None:
     """Real OpenUtau (YamlDotNet) writes 0-indent list dashes and nested pitch.data items."""

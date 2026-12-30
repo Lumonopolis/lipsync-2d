@@ -1,7 +1,7 @@
 ---
 license: apache-2.0
 pipeline_tag: audio-classification
-library_name: lipsync-2d
+library_name: onnx
 language:
   - en
   - es

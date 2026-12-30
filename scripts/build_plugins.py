@@ -55,6 +55,10 @@ def _resolve_or_build_npz(
 
     from huggingface_hub import hf_hub_download
 
+    try:
+        hf_hub_download(repo_id=repo_id, filename="config.json", repo_type="model")
+    except Exception:
+        pass
     onnx_path = Path(
         hf_hub_download(
             repo_id=repo_id,

@@ -1,0 +1,88 @@
+{
+  "model_type": "lipsync-2d",
+  "architectures": [
+    "LipSyncStudent"
+  ],
+  "version": "0.5.0",
+  "sample_rate": 16000,
+  "frame_rate_hz": 50,
+  "n_mels": 80,
+  "model_config": {
+    "n_mels": 80,
+    "channels": 288,
+    "mlp_ratio": 2,
+    "kernel_size": 5,
+    "dilations": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      1,
+      2,
+      4,
+      8,
+      16
+    ],
+    "gru_hidden": 288,
+    "gru_layers": 0,
+    "lookahead_frames": 2,
+    "n_viseme15": 15,
+    "n_rhubarb9": 9,
+    "n_curves": 3,
+    "dropout": 0.1
+  },
+  "oculus_visemes": [
+    "sil",
+    "PP",
+    "FF",
+    "TH",
+    "DD",
+    "kk",
+    "CH",
+    "SS",
+    "nn",
+    "RR",
+    "aa",
+    "E",
+    "ih",
+    "oh",
+    "ou"
+  ],
+  "rhubarb_shapes": [
+    "X",
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H"
+  ],
+  "anime_vowels": [
+    "N",
+    "a",
+    "i",
+    "u",
+    "e",
+    "o"
+  ],
+  "languages": [
+    "en",
+    "es",
+    "fr",
+    "de",
+    "zh",
+    "ko",
+    "ja"
+  ],
+  "onnx_files": {
+    "offline_fp16": "onnx/lipsync_student_offline_fp16.onnx",
+    "offline_int8": "onnx/lipsync_student_offline_int8.onnx",
+    "offline_fp32": "onnx/lipsync_student_offline_fp32.onnx",
+    "streaming_fp16": "onnx/lipsync_student_streaming_fp16.onnx",
+    "streaming_int8": "onnx/lipsync_student_streaming_int8.onnx",
+    "streaming_fp32": "onnx/lipsync_student_streaming_fp32.onnx"
+  }
+}
