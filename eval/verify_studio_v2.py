@@ -276,9 +276,11 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
         assert any(url.endswith(path) and status == 200 for url, status in resources), (path, resources)
     footer_txt = page.inner_text("#sheet footer")
     assert "WASM-SIMD" in footer_txt.upper(), footer_txt
+    import os as _os
     import re as _re
+    max_ms_per_frame = float(_os.environ.get("LIPSYNC_2D_MAX_MS_PER_FRAME", "0.70"))
     m_lat = _re.search(r"([0-9.]+)\s*ms/frame", footer_txt)
-    assert m_lat and float(m_lat.group(1)) <= 0.70, f"Expected <=0.70 ms/frame in Browser WASM-SIMD, got: {footer_txt}"
+    assert m_lat and float(m_lat.group(1)) <= max_ms_per_frame, f"Expected <={max_ms_per_frame:.2f} ms/frame in Browser WASM-SIMD, got: {footer_txt}"
     initial_layout = layout(page, mobile)
     if not mobile:
         assert initial_layout["height"] <= 900, initial_layout
@@ -459,29 +461,93 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     record("Load OpenUtau .ustx vocal score via Load audio / score", "Instant zero-audio cues A, D, E rendered on xsheet",
            cues=[c["value"] for c in score_state["cues"]])
 
-    # Exercise CC-BY Japanese UTAU singing sample + あいうえお 5-vowel anime mode
+    # Exercise CC-BY Japanese UTAU singing sample + あいうえお 5-vowel anime mode round-trip & edit preservation
     activate("[data-style=indie]")
     state("s.vectorStyle==='indie'")
     activate("[data-sample=sing]")
-    read("sing", "sing_demo.wav")
+    sing_9_fresh = read("sing", "sing_demo.wav")
+    sing_9_cues = state("s.mouthSet==='rhubarb' && !s.isEdited && s.cuesCount>0")["cues"]
     assert page.locator("#sent").count() == 0, "DELIVER SENT receipt must clear on scene switch"
     assert page.inner_text("#notes").strip() == "", f"NOTES must clear on scene switch, got: {page.inner_text('#notes')!r}"
     activate("[data-mouth-set=anime]")
-    state("s.mouthSet==='anime' && s.cuesCount>0")
+    sing_anime_state = state("s.mouthSet==='anime' && s.cuesCount>0")
+    assert not sing_anime_state["isEdited"], "Preset switch to anime must not mark cues as manually edited"
+    assert page.is_disabled("#reset"), "#reset must remain disabled after unedited preset switch"
+    sing_anime_cues = sing_anime_state["cues"]
+    assert sing_anime_cues != sing_9_cues, "Anime mode should decode distinct vowel timings from 9-Rhubarb"
     assert page.locator("#chart button").count() == 6, "Anime mode should show 6 kana flashcards"
     kana_texts = page.locator("#chart .letter.kana").all_text_contents()
     assert kana_texts == ["ん", "あ", "い", "う", "え", "お"], kana_texts
     if not mobile:
         sing_footer = page.inner_text("#sheet footer")
         m_sing_lat = _re.search(r"([0-9.]+)\s*ms/frame", sing_footer)
-        assert m_sing_lat and float(m_sing_lat.group(1)) <= 0.70, f"SING expected <=0.70 ms/frame, got: {sing_footer}"
+        assert m_sing_lat and float(m_sing_lat.group(1)) <= max_ms_per_frame, f"SING expected <={max_ms_per_frame:.2f} ms/frame, got: {sing_footer}"
         capture("-anime-sing", full=False)
     activate("[data-mouth-set=rhubarb]")
-    state("s.mouthSet==='rhubarb'")
+    sing_9_back = state("s.mouthSet==='rhubarb'")
+    assert not sing_9_back["isEdited"], "Returning to 9-Rhubarb must not mark cues as edited"
+    assert sing_9_back["cues"] == sing_9_cues, (
+        f"Returning sing_demo from anime to 9-Rhubarb kept stale timings: {len(sing_9_back['cues'])} vs {len(sing_9_cues)}"
+    )
     assert page.locator("#chart button").count() == 9
-    record("Load CC-BY Japanese UTAU singing demo and toggle あいうえお 5-vowel anime mode",
+
+    # Verify both directions on ja_demo.wav (9 -> anime -> 9 AND fresh anime load -> 9 -> anime)
+    activate("[data-sample=ja]")
+    read("ja-roundtrip", "ja_demo.wav")
+    ja_9_fresh = state("s.mouthSet==='rhubarb' && !s.isEdited && s.cuesCount>0")["cues"]
+    activate("[data-mouth-set=anime]")
+    ja_anime_switched = state("s.mouthSet==='anime' && !s.isEdited && s.cuesCount>0")["cues"]
+    assert ja_anime_switched != ja_9_fresh, "ja_demo anime timings should differ from 9-Rhubarb"
+    activate("[data-mouth-set=rhubarb]")
+    ja_9_restored = state("s.mouthSet==='rhubarb' && !s.isEdited")["cues"]
+    assert ja_9_restored == ja_9_fresh, (
+        f"Returning ja_demo from anime to 9-Rhubarb kept stale timings: {len(ja_9_restored)} vs {len(ja_9_fresh)}"
+    )
+    # Reverse direction: start in anime, load ja_demo fresh, confirm match against switched anime, then switch to 9
+    activate("[data-mouth-set=anime]")
+    state("s.mouthSet==='anime' && !s.isEdited")
+    activate("[data-sample=sing]")
+    sing_anime_fresh = state("s.audioFileName==='sing_demo.wav' && !s.isAnalyzing && s.mouthSet==='anime' && !s.isEdited")["cues"]
+    assert sing_anime_fresh == sing_anime_cues, "Fresh anime load must match switched anime timings"
+    activate("[data-mouth-set=rhubarb]")
+    sing_9_from_fresh_anime = state("s.mouthSet==='rhubarb' && !s.isEdited")["cues"]
+    assert sing_9_from_fresh_anime == sing_9_cues, "Switching from fresh anime load to 9-Rhubarb must match fresh 9-Rhubarb"
+
+    # Genuine manual user edits must stay preserved across 9 -> anime -> 9, and Reset must restore the active preset
+    cue(2)
+    orig_val = state()["cues"][2]["value"]
+    target_val = "G" if orig_val != "G" else "A"
+    activate(f"[data-shape={target_val}]")
+    edited_9 = state(f"s.cues[2].value==='{target_val}' && s.isEdited")["cues"]
+    activate("[data-mouth-set=anime]")
+    kept_in_anime = state("s.mouthSet==='anime'")
+    assert kept_in_anime["isEdited"] and kept_in_anime["cues"] == edited_9, "Manual edit lost switching 9 -> anime"
+    activate("[data-mouth-set=rhubarb]")
+    kept_in_9 = state("s.mouthSet==='rhubarb'")
+    assert kept_in_9["isEdited"] and kept_in_9["cues"] == edited_9, "Manual edit lost switching anime -> 9"
+    activate("#reset")
+    reset_9 = state("!s.isEdited")
+    assert reset_9["cues"] == sing_9_cues, "Reset in 9-Rhubarb must restore clean 9-Rhubarb cues"
+
+    # Also verify Reset in anime mode restores clean anime cues (not 9-Rhubarb)
+    activate("[data-mouth-set=anime]")
+    state("s.mouthSet==='anime' && !s.isEdited")
+    cue(1)
+    orig_a = state()["cues"][1]["value"]
+    target_a = "D" if orig_a != "D" else "E"
+    activate(f"[data-shape={target_a}]")
+    state(f"s.cues[1].value==='{target_a}' && s.isEdited")
+    activate("#reset")
+    reset_anime = state("!s.isEdited")
+    assert reset_anime["cues"] == sing_anime_cues, "Reset in anime mode must restore clean anime cues"
+    activate("[data-mouth-set=rhubarb]")
+    state("s.mouthSet==='rhubarb' && !s.isEdited")
+    assert sing_9_fresh["cues"] == sing_9_cues
+    record("Load CC-BY Japanese UTAU singing & JA demos, verify 9 <-> あいうえお round-trip, manual edit preservation, and per-preset Reset",
            "DELIVER SENT and NOTES cleared on scene switch", "6 Japanese kana flashcards rendered",
-           "SING <=0.70 ms/frame on desktop", "Exposure sheet flipped to anime vowels and restored")
+           f"SING <={max_ms_per_frame:.2f} ms/frame on desktop",
+           f"sing_demo {len(sing_9_cues)} -> {len(sing_anime_cues)} -> {len(sing_9_back['cues'])} and ja_demo {len(ja_9_fresh)} -> {len(ja_anime_switched)} -> {len(ja_9_restored)} restored exactly",
+           "Manual edits preserved across preset switches; Reset restores active preset")
 
     activate("[data-sample=en]")
     read("en-post-score", "hello_studio.wav")

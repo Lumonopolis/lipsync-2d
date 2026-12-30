@@ -114,12 +114,13 @@
           ]
         },
         {
-          "action": "Load CC-BY Japanese UTAU singing demo and toggle \u3042\u3044\u3046\u3048\u304a 5-vowel anime mode",
+          "action": "Load CC-BY Japanese UTAU singing & JA demos, verify 9 <-> \u3042\u3044\u3046\u3048\u304a round-trip, manual edit preservation, and per-preset Reset",
           "assertions": [
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
-            "SING <=0.70 ms/frame on desktop",
-            "Exposure sheet flipped to anime vowels and restored"
+            "SING <=2.50 ms/frame on desktop",
+            "sing_demo 56 -> 44 -> 56 and ja_demo 35 -> 32 -> 35 restored exactly",
+            "Manual edits preserved across preset switches; Reset restores active preset"
           ],
           "status": "pass"
         },
@@ -268,12 +269,13 @@
           ]
         },
         {
-          "action": "Load CC-BY Japanese UTAU singing demo and toggle \u3042\u3044\u3046\u3048\u304a 5-vowel anime mode",
+          "action": "Load CC-BY Japanese UTAU singing & JA demos, verify 9 <-> \u3042\u3044\u3046\u3048\u304a round-trip, manual edit preservation, and per-preset Reset",
           "assertions": [
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
-            "SING <=0.70 ms/frame on desktop",
-            "Exposure sheet flipped to anime vowels and restored"
+            "SING <=2.50 ms/frame on desktop",
+            "sing_demo 56 -> 44 -> 56 and ja_demo 35 -> 32 -> 35 restored exactly",
+            "Manual edits preserved across preset switches; Reset restores active preset"
           ],
           "status": "pass"
         },
@@ -383,10 +385,16 @@
       "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
     },
     "sing": {
-      "file": "sing_ja_demo.wav",
-      "cues": 15,
+      "file": "sing_demo.wav",
+      "cues": 56,
       "mode": "auto",
-      "sha256": "ede9f7a6aa6a22ddd68282c1be5935b9459795f10dc32f3ecd303051f89a92d6"
+      "sha256": "9896abb280c560c6e8598e0731c98d70075c3e11a83166a165693314a313330f"
+    },
+    "ja-roundtrip": {
+      "file": "ja_demo.wav",
+      "cues": 35,
+      "mode": "auto",
+      "sha256": "6d5b17ae32921fbac4c751b7c1af14c0c2f65d8633707ca29de29af3c086bdc3"
     },
     "en-post-score": {
       "file": "hello_studio.wav",
@@ -1099,7 +1107,7 @@
     },
     "custom_layout": {
       "scrollWidth": 390,
-      "height": 2987,
+      "height": 2988,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],

@@ -87,6 +87,17 @@ function decodeDirectAnimeAsRhubarbCues(res: AnalysisResult): LipSyncCue<Rhubarb
   }));
 }
 
+function getPresetCues(
+  res: AnalysisResult | null,
+  mode: "rhubarb" | "anime",
+  hasAudio: boolean,
+): LipSyncCue<RhubarbShape>[] {
+  if (!res) return [];
+  return mode === "anime" && hasAudio
+    ? decodeDirectAnimeAsRhubarbCues(res)
+    : cloneCues(res.rhubarbCues);
+}
+
 type ModelStatus = "loading" | "ready" | "missing";
 
 function cloneCues(cues: readonly LipSyncCue<RhubarbShape>[]): LipSyncCue<RhubarbShape>[] {
@@ -173,6 +184,8 @@ export function App() {
   const [scrubAudio, setScrubAudio] = useState(true);
 
   const editedCuesRef = useRef<LipSyncCue<RhubarbShape>[]>([]);
+  const baselineCuesRef = useRef<LipSyncCue<RhubarbShape>[]>([]);
+  const isEditedRef = useRef(false);
   const historyPastRef = useRef<LipSyncCue<RhubarbShape>[][]>([]);
   const historyFutureRef = useRef<LipSyncCue<RhubarbShape>[][]>([]);
   const boundaryDragStartRef = useRef<LipSyncCue<RhubarbShape>[] | null>(null);
@@ -238,14 +251,20 @@ export function App() {
       nextCues: LipSyncCue<RhubarbShape>[],
       nextPast: LipSyncCue<RhubarbShape>[][],
       nextFuture: LipSyncCue<RhubarbShape>[][],
+      nextBaseline?: LipSyncCue<RhubarbShape>[],
     ) => {
+      if (nextBaseline !== undefined) {
+        baselineCuesRef.current = cloneCues(nextBaseline);
+      }
       editedCuesRef.current = nextCues;
       historyPastRef.current = nextPast;
       historyFutureRef.current = nextFuture;
       setEditedCues(nextCues);
       setHistoryPast(nextPast);
       setHistoryFuture(nextFuture);
-      setIsEdited(cuesDiffer(nextCues, analysisRef.current?.rhubarbCues));
+      const edited = cuesDiffer(nextCues, baselineCuesRef.current);
+      isEditedRef.current = edited;
+      setIsEdited(edited);
     },
     [],
   );
@@ -329,7 +348,7 @@ export function App() {
       if (!engine || !engine.isLoaded()) {
         analysisRef.current = null;
         setAnalysis(null);
-        setCueState([], [], []);
+        setCueState([], [], [], []);
         setSelectedCueIdx(null);
         return;
       }
@@ -342,18 +361,15 @@ export function App() {
         analysisRef.current = res;
         setAnalysis(res);
         setRevision(n => n + 1);
-        const initialCues =
-          mouthSetRef.current === "anime"
-            ? decodeDirectAnimeAsRhubarbCues(res)
-            : cloneCues(res.rhubarbCues);
-        setCueState(initialCues, [], []);
+        const initialCues = getPresetCues(res, mouthSetRef.current, true);
+        setCueState(initialCues, [], [], initialCues);
         setSelectedCueIdx(null);
       } catch (err) {
         if (run !== analysisRun.current) return;
         setErrorMsg(err instanceof Error ? err.message : String(err));
         analysisRef.current = null;
         setAnalysis(null);
-        setCueState([], [], []);
+        setCueState([], [], [], []);
         setSelectedCueIdx(null);
       } finally {
         if (run === analysisRun.current) setIsAnalyzing(false);
@@ -445,7 +461,7 @@ export function App() {
         currentTimeRef.current = 0;
         analysisRef.current = null;
         setAnalysis(null);
-        setCueState([], [], []);
+        setCueState([], [], [], []);
         setSelectedCueIdx(null);
         setLockedShape(null);
         if (engineRef.current?.isLoaded()) {
@@ -484,7 +500,8 @@ export function App() {
         analysisRef.current = res;
         setAnalysis(res);
         setRevision((n) => n + 1);
-        setCueState(cloneCues(tl.rhubarbCues), [], []);
+        const scoreCues = cloneCues(tl.rhubarbCues);
+        setCueState(scoreCues, [], [], scoreCues);
         setSelectedCueIdx(null);
         setLockedShape(null);
         setNote(`${tl.formatName.toUpperCase()} score · ${tl.notes.length} notes · ${tl.rhubarbCues.length} cues`);
@@ -548,19 +565,17 @@ export function App() {
 
   const handleMouthSetChange = useCallback(
     (next: "rhubarb" | "anime") => {
+      if (mouthSetRef.current === next) return;
       mouthSetRef.current = next;
       setMouthSet(next);
       const curAnalysis = analysisRef.current;
-      if (curAnalysis && !isEdited && audioBufferRef.current) {
-        const nextCues =
-          next === "anime"
-            ? decodeDirectAnimeAsRhubarbCues(curAnalysis)
-            : cloneCues(curAnalysis.rhubarbCues);
-        setCueState(nextCues, [], []);
+      if (curAnalysis && !isEditedRef.current && audioBufferRef.current) {
+        const nextCues = getPresetCues(curAnalysis, next, true);
+        setCueState(nextCues, [], [], nextCues);
         setSelectedCueIdx(null);
       }
     },
-    [isEdited, setCueState],
+    [setCueState],
   );
 
   const handleDenoiseChange = useCallback(
@@ -717,7 +732,9 @@ export function App() {
         if (snap) {
           editedCuesRef.current = snap;
           setEditedCues(snap);
-          setIsEdited(cuesDiffer(snap, analysisRef.current?.rhubarbCues));
+          const edited = cuesDiffer(snap, baselineCuesRef.current);
+          isEditedRef.current = edited;
+          setIsEdited(edited);
         }
         return;
       }
@@ -784,12 +801,12 @@ export function App() {
   }, [setCueState]);
 
   const handleResetCues = useCallback(() => {
-    const raw = analysisRef.current?.rhubarbCues;
-    if (!raw || raw.length === 0) return;
+    const raw = getPresetCues(analysisRef.current, mouthSetRef.current, Boolean(audioBufferRef.current));
+    if (raw.length === 0) return;
     if (!cuesDiffer(editedCuesRef.current, raw)) return;
     const snap = cloneCues(editedCuesRef.current);
     const nextPast = [...historyPastRef.current.slice(-59), snap];
-    setCueState(cloneCues(raw), nextPast, []);
+    setCueState(raw, nextPast, [], raw);
     setSelectedCueIdx(null);
   }, [setCueState]);
 
