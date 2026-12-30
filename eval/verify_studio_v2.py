@@ -463,7 +463,7 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     activate("[data-style=indie]")
     state("s.vectorStyle==='indie'")
     activate("[data-sample=sing]")
-    read("sing", "sing_ja_demo.wav")
+    read("sing", "sing_demo.wav")
     assert page.locator("#sent").count() == 0, "DELIVER SENT receipt must clear on scene switch"
     assert page.inner_text("#notes").strip() == "", f"NOTES must clear on scene switch, got: {page.inner_text('#notes')!r}"
     activate("[data-mouth-set=anime]")

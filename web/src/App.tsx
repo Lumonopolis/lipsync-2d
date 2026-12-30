@@ -44,7 +44,7 @@ const DEMO_SAMPLES = [
   { id: "en", label: "EN", title: "English speech demo", url: assetUrl("samples/hello_studio.wav"), file: "hello_studio.wav" },
   { id: "ja", label: "JA", title: "Japanese speech demo", url: assetUrl("samples/ja_demo.wav"), file: "ja_demo.wav" },
   { id: "es", label: "ES", title: "Spanish speech demo", url: assetUrl("samples/es_demo.wav"), file: "es_demo.wav" },
-  { id: "sing", label: "Sing", title: "Japanese UTAU singing demo (CC-BY-4.0, wik_wav)", url: assetUrl("samples/sing_ja_demo.wav"), file: "sing_ja_demo.wav" },
+  { id: "sing", label: "Sing", title: "Melodic studio singing demo — Cortéz, Feel (Stripped) (CC-BY-3.0)", url: assetUrl("samples/sing_demo.wav"), file: "sing_demo.wav" },
   { id: "sweep", label: "Sweep", title: "Phoneme sweep demo", url: assetUrl("samples/phoneme_sweep.wav"), file: "phoneme_sweep.wav" },
 ] as const;
 

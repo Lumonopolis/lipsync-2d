@@ -1,0 +1,69 @@
+name: sakura_demo
+comment: Traditional Japanese melody Sakura Sakura (Public Domain)
+resolution: 480
+tempos:
+  - position: 0
+    bpm: 148
+tracks:
+  - track_name: Lead Vocal (JA)
+voice_parts:
+  - name: Sakura Sakura
+    track_no: 0
+    position: 0
+    notes:
+      - position: 120
+        duration: 360
+        tone: 69
+        lyric: "さ"
+      - position: 480
+        duration: 360
+        tone: 69
+        lyric: "く"
+      - position: 840
+        duration: 660
+        tone: 71
+        lyric: "ら"
+      - position: 1560
+        duration: 360
+        tone: 69
+        lyric: "さ"
+      - position: 1920
+        duration: 360
+        tone: 69
+        lyric: "く"
+      - position: 2280
+        duration: 660
+        tone: 71
+        lyric: "ら"
+      - position: 3000
+        duration: 360
+        tone: 69
+        lyric: "や"
+      - position: 3360
+        duration: 360
+        tone: 71
+        lyric: "よ"
+      - position: 3720
+        duration: 360
+        tone: 72
+        lyric: "い"
+      - position: 4080
+        duration: 360
+        tone: 71
+        lyric: "の"
+      - position: 4440
+        duration: 210
+        tone: 69
+        lyric: "そ"
+      - position: 4650
+        duration: 180
+        tone: 71
+        lyric: "お"
+      - position: 4830
+        duration: 330
+        tone: 69
+        lyric: "ら"
+      - position: 5160
+        duration: 720
+        tone: 65
+        lyric: "は"
