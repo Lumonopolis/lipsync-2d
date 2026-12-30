@@ -599,6 +599,11 @@ def parse_ustx(text: str, *, source_name: str = "score.ustx", track: int | str |
     cur_tempo: dict[str, float] | None = None
     cur_track_idx = -1
     cur_part: dict[str, Any] | None = None
+    part_indent: int | None = None
+    notes_indent: int | None = None
+    note_indent: int | None = None
+    subblock_indent: int | None = None
+    overrides_indent: int | None = None
     in_notes = False
     cur_note: dict[str, Any] | None = None
     in_overrides = False
@@ -613,20 +618,25 @@ def parse_ustx(text: str, *, source_name: str = "score.ustx", track: int | str |
         cur_override = None
 
     def _flush_note() -> None:
-        nonlocal cur_note
+        nonlocal cur_note, subblock_indent, overrides_indent, in_overrides
         _flush_override()
         if cur_note is not None and cur_part is not None:
             cur_part["notes"].append(cur_note)
         cur_note = None
+        subblock_indent = None
+        overrides_indent = None
+        in_overrides = False
 
     def _flush_part() -> None:
-        nonlocal cur_part, in_notes, in_overrides
+        nonlocal cur_part, in_notes, in_overrides, notes_indent, note_indent
         _flush_note()
         if cur_part is not None:
             raw_parts.append(cur_part)
         cur_part = None
         in_notes = False
         in_overrides = False
+        notes_indent = None
+        note_indent = None
 
     def _flush_tempo() -> None:
         nonlocal cur_tempo
@@ -696,21 +706,26 @@ def parse_ustx(text: str, *, source_name: str = "score.ustx", track: int | str |
             continue
 
         if section == "voice_parts":
-            # New voice_part item at indent <= 2 starting with "- "
-            if indent <= 2 and stripped.startswith("- "):
+            # Support both YamlDotNet 0-indent dashes (`- duration:` at 0, `- position:` at 2) and 2-space YAML!
+            if stripped.startswith("- ") and (part_indent is None or indent == part_indent):
+                part_indent = indent
                 _flush_part()
                 cur_part = {"track_no": 0, "position": 0.0, "name": "", "notes": []}
                 stripped = stripped[2:].strip()
             if cur_part is None:
                 continue
 
-            if indent <= 4 and not stripped.startswith("- ") and ":" in stripped:
+            p_field_max = (part_indent or 0) + 2
+            if indent <= p_field_max and not stripped.startswith("- ") and ":" in stripped:
                 k, v = stripped.split(":", 1)
                 k = k.strip()
                 v_s = v.strip()
                 if k == "notes":
                     in_notes = True
+                    notes_indent = indent
+                    note_indent = None
                     in_overrides = False
+                    subblock_indent = None
                     continue
                 if k in ("curves", "masked_curves", "maskedCurves"):
                     _flush_note()
@@ -733,20 +748,37 @@ def parse_ustx(text: str, *, source_name: str = "score.ustx", track: int | str |
                     continue
 
             if in_notes:
-                # Detect note item vs nested phoneme_overrides item by indent
-                if indent <= 6 and stripped.startswith("- "):
-                    _flush_note()
+                if subblock_indent is not None and indent <= subblock_indent:
+                    subblock_indent = None
+                if in_overrides and overrides_indent is not None and indent <= overrides_indent and not (indent == overrides_indent and stripped.startswith("- ")):
+                    _flush_override()
                     in_overrides = False
+                    overrides_indent = None
+
+                is_new_note = stripped.startswith("- ") and (
+                    (note_indent is None and indent >= (notes_indent or 0))
+                    or (note_indent is not None and indent == note_indent)
+                )
+                if is_new_note:
+                    note_indent = indent
+                    _flush_note()
                     cur_note = {"position": 0.0, "duration": 0.0, "lyric": "", "tone": 60, "overrides": []}
                     stripped = stripped[2:].strip()
                 if cur_note is None:
                     continue
-                if indent >= 6 and stripped.startswith(("phoneme_overrides:", "phonemeOverrides:")):
-                    in_overrides = True
+                if subblock_indent is not None:
                     continue
-                if indent >= 6 and stripped.startswith(("pitch:", "vibrato:", "phoneme_expressions:", "phonemeExpressions:")):
+                n_field_indent = (note_indent or 0) + 2
+                if indent >= n_field_indent and stripped.startswith(("phoneme_overrides:", "phonemeOverrides:")):
+                    in_overrides = True
+                    overrides_indent = indent
+                    continue
+                if indent >= n_field_indent and stripped.startswith(("pitch:", "vibrato:", "phoneme_expressions:", "phonemeExpressions:")):
                     _flush_override()
                     in_overrides = False
+                    overrides_indent = None
+                    if stripped.endswith(":"):
+                        subblock_indent = indent
                     continue
                 if in_overrides:
                     if stripped.startswith("- "):
@@ -758,7 +790,7 @@ def parse_ustx(text: str, *, source_name: str = "score.ustx", track: int | str |
                         if k.strip() == "phoneme":
                             cur_override["phoneme"] = _unquote_yaml_scalar(v)
                     continue
-                if indent <= 8 and ":" in stripped:
+                if indent <= n_field_indent and ":" in stripped:
                     k, v = stripped.split(":", 1)
                     k = k.strip()
                     v_s = _unquote_yaml_scalar(v)

@@ -410,3 +410,55 @@ def test_hf_config_json_generation(tmp_path: Path) -> None:
     assert cfg["frame_rate_hz"] == 50
     assert cfg["anime_vowels"] == ["N", "a", "i", "u", "e", "o"]
     assert "offline_fp16" in cfg["onnx_files"]
+
+
+def test_real_openutau_yamldotnet_ustx_zero_indent_and_pitch_data(tmp_path: Path) -> None:
+    """Real OpenUtau (YamlDotNet) writes 0-indent list dashes and nested pitch.data items."""
+    from lipsync_2d.scores import load_score_file, parse_ustx
+
+    ustx = """\
+name: RealOpenUtau
+ustx_version: "0.10"
+bpm: 120
+tempos:
+- position: 0
+  bpm: 146
+tracks:
+- id: abc
+  singer: Chiaki
+  track_name: Track1
+voice_parts:
+- duration: 1920
+  name: Part
+  track_no: 0
+  position: 0
+  notes:
+  - position: 0
+    duration: 480
+    tone: 69
+    lyric: さ
+    pitch:
+      data:
+      - {x: -40, y: -80, shape: io}
+      - {x: 40, y: 0, shape: io}
+      snap_first: true
+    vibrato: {length: 0, period: 175}
+    phoneme_expressions: []
+    phoneme_overrides: []
+  - position: 480
+    duration: 480
+    tone: 71
+    lyric: び
+    pitch:
+      data:
+      - {x: -40, y: 0, shape: io}
+"""
+    tl = parse_ustx(ustx)
+    assert len(tl.notes) == 2
+    assert [n.lyric for n in tl.notes] == ["さ", "び"]
+    p = tmp_path / "real.ustx"
+    p.write_text(ustx, encoding="utf-8")
+    res = load_score_file(p)
+    assert len(res.cues) >= 3
+    assert any(c.value == "A" for c in res.cues)  # bilabial 'b' in び
+    assert any(c.value == "D" for c in res.cues)  # open 'a' in さ

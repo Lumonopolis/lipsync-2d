@@ -23,6 +23,9 @@ def _vse_strip_items(_self, context):
     return _VSE_ITEMS_CACHE
 
 
+_FILE_PATH_OPTS = {"PATH_SUPPORTS_BLEND_RELATIVE"} if getattr(bpy.app, "version", (0, 0, 0)) >= (4, 5, 0) else set()
+
+
 class LipSync2DProperties(PropertyGroup):
     source: EnumProperty(
         name="Source",
@@ -41,12 +44,14 @@ class LipSync2DProperties(PropertyGroup):
         name="File",
         subtype="FILE_PATH",
         default="",
+        options=_FILE_PATH_OPTS,
     )
     score_file: StringProperty(
         name="Score",
         description="OpenUtau (.ustx), SynthV (.svp), UTAU (.ust), VOCALOID (.vsqx), or .lab file",
         subtype="FILE_PATH",
         default="",
+        options=_FILE_PATH_OPTS,
     )
     score_track: StringProperty(
         name="Track",
@@ -143,6 +148,7 @@ def _draw_main_panel(layout, context) -> None:
     layout.use_property_decorate = False
 
     row = layout.row(align=True)
+    row.use_property_split = False
     row.prop(props, "source", expand=True)
     layout.separator(factor=0.4)
 

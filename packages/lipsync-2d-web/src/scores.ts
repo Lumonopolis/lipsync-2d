@@ -565,6 +565,11 @@ export function parseUstx(text: string, sourceName = "score.ustx", track?: numbe
   let curTempo: { position?: number; bpm?: number } | null = null;
   let curTrackIdx = -1;
   let curPart: RawPart | null = null;
+  let partIndent: number | null = null;
+  let notesIndent: number | null = null;
+  let noteIndent: number | null = null;
+  let subblockIndent: number | null = null;
+  let overridesIndent: number | null = null;
   let inNotes = false;
   let curNote: RawNote | null = null;
   let inOverrides = false;
@@ -578,6 +583,9 @@ export function parseUstx(text: string, sourceName = "score.ustx", track?: numbe
     flushOverride();
     if (curNote && curPart) curPart.notes.push(curNote);
     curNote = null;
+    subblockIndent = null;
+    overridesIndent = null;
+    inOverrides = false;
   };
   const flushPart = () => {
     flushNote();
@@ -585,6 +593,8 @@ export function parseUstx(text: string, sourceName = "score.ustx", track?: numbe
     curPart = null;
     inNotes = false;
     inOverrides = false;
+    notesIndent = null;
+    noteIndent = null;
   };
   const flushTempo = () => {
     if (curTempo && curTempo.bpm !== undefined) {
@@ -656,18 +666,27 @@ export function parseUstx(text: string, sourceName = "score.ustx", track?: numbe
     }
 
     if (section === "voice_parts") {
-      if (indent <= 2 && stripped.startsWith("- ")) {
+      if (stripped.startsWith("- ") && (partIndent === null || indent === partIndent)) {
+        partIndent = indent;
         flushPart();
         curPart = { trackNo: 0, position: 0, name: "", notes: [] };
         stripped = stripped.slice(2).trim();
       }
       if (!curPart) continue;
 
-      if (indent <= 4 && !stripped.startsWith("- ") && stripped.includes(":")) {
+      const pFieldMax = (partIndent ?? 0) + 2;
+      if (indent <= pFieldMax && !stripped.startsWith("- ") && stripped.includes(":")) {
         const ci = stripped.indexOf(":");
         const k = stripped.slice(0, ci).trim();
         const v = stripped.slice(ci + 1).trim();
-        if (k === "notes") { inNotes = true; inOverrides = false; continue; }
+        if (k === "notes") {
+          inNotes = true;
+          notesIndent = indent;
+          noteIndent = null;
+          inOverrides = false;
+          subblockIndent = null;
+          continue;
+        }
         if (k === "curves" || k === "masked_curves" || k === "maskedCurves") {
           flushNote(); inNotes = false; inOverrides = false; continue;
         }
@@ -686,20 +705,35 @@ export function parseUstx(text: string, sourceName = "score.ustx", track?: numbe
       }
 
       if (inNotes) {
-        if (indent <= 6 && stripped.startsWith("- ")) {
-          flushNote();
+        if (subblockIndent !== null && indent <= subblockIndent) subblockIndent = null;
+        if (inOverrides && overridesIndent !== null && indent <= overridesIndent && !(indent === overridesIndent && stripped.startsWith("- "))) {
+          flushOverride();
           inOverrides = false;
+          overridesIndent = null;
+        }
+        const isNewNote = stripped.startsWith("- ") && (
+          (noteIndent === null && indent >= (notesIndent ?? 0)) ||
+          (noteIndent !== null && indent === noteIndent)
+        );
+        if (isNewNote) {
+          noteIndent = indent;
+          flushNote();
           curNote = { position: 0, duration: 0, lyric: "", tone: 60, overrides: [] };
           stripped = stripped.slice(2).trim();
         }
         if (!curNote) continue;
-        if (indent >= 6 && (stripped.startsWith("phoneme_overrides:") || stripped.startsWith("phonemeOverrides:"))) {
+        if (subblockIndent !== null) continue;
+        const nFieldIndent = (noteIndent ?? 0) + 2;
+        if (indent >= nFieldIndent && (stripped.startsWith("phoneme_overrides:") || stripped.startsWith("phonemeOverrides:"))) {
           inOverrides = true;
+          overridesIndent = indent;
           continue;
         }
-        if (indent >= 6 && /^(pitch|vibrato|phoneme_expressions|phonemeExpressions):/.test(stripped)) {
+        if (indent >= nFieldIndent && /^(pitch|vibrato|phoneme_expressions|phonemeExpressions):/.test(stripped)) {
           flushOverride();
           inOverrides = false;
+          overridesIndent = null;
+          if (stripped.endsWith(":")) subblockIndent = indent;
           continue;
         }
         if (inOverrides) {
@@ -714,7 +748,7 @@ export function parseUstx(text: string, sourceName = "score.ustx", track?: numbe
           }
           continue;
         }
-        if (indent <= 8 && stripped.includes(":")) {
+        if (indent <= nFieldIndent && stripped.includes(":")) {
           const ci = stripped.indexOf(":");
           const k = stripped.slice(0, ci).trim();
           const v = unquoteYamlScalar(stripped.slice(ci + 1));

@@ -2,14 +2,14 @@
 
 Real-time 2D lip-sync for seven languages and Vocaloid or anime singing, packed into a `1.85 MiB` quantized model (`6.55 MiB` FP16, Apache-2.0). It runs inside a `27 KB` browser WebAssembly kernel at under half a millisecond per frame, ships as self-contained `<2 MB` offline plugins for Blender and Krita, and bridges OpenUtau, SynthV, UTAU, and VOCALOID scores straight into twelve 2D animation formats.
 
-**Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (21.6 s, Melodic Singing + .ustx + EN/JA audio)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
+**Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (23.0 s, Real Blender 5.2.1 2D Animation + .ustx)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
 
 <p align="center">
   <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">
-    <img src="docs/assets/lipsync-2d-showcase.webp" alt="lipsync-2d v0.5.0 Browser Studio — animated preview of melodic studio singing in 5-vowel あいうえお mode, 0 ms OpenUtau Sakura .ustx score import, English and Japanese dialogue, and Live2D/AviUtl/Blender exports — click to watch full film with audio" width="100%" />
+    <img src="docs/assets/lipsync-2d-showcase.webp" alt="blender-lipsync-2d v0.5.0 inside Blender 5.2.1 2D Animation — baking Q4_g64 Japanese anime singing audio and an OpenUtau .ustx vocal score directly onto Grease Pencil v3 mouth keyframes — click to watch full film with audio" width="100%" />
   </a>
   <br />
-  <em>Silent preview — <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">click to watch the full 21.6 s v0.5.0 film with real singing and EN/JA dialogue audio</a> · <a href="https://lumonopolis.github.io/lipsync-2d/">Open Studio</a></em>
+  <em>Silent preview — <a href="https://lumonopolis.github.io/lipsync-2d/showcase/">click to watch the full 23.0 s real Blender 5.2.1 film with Japanese and English singing audio</a> · <a href="https://lumonopolis.github.io/lipsync-2d/">Open Studio</a></em>
 </p>
 
 ## Why use it
@@ -92,4 +92,4 @@ Japanese spoken dialogue (`0.601` F1 on the 7-language XLSR-aligned test split) 
 
 The core library, weights, TypeScript package, and Browser Studio are licensed under Apache-2.0 ([LICENSE](LICENSE)). The Blender extension (`plugins/blender-lipsync-2d`) is licensed under GPL-3.0-or-later ([plugins/blender-lipsync-2d/LICENSE](plugins/blender-lipsync-2d/LICENSE)) for Blender Extensions compatibility.
 
-Built-in demo clips: English speech comes from LibriSpeech `dev-clean` (`1272-135031-0006`, Panayotov et al. 2015 / OpenSLR 12, CC-BY-4.0); the melodic singing demo (`sing_demo.wav`) is a `6.9 s` excerpt of **Cortéz — *Feel (Stripped)*** (Jamendo / `jamendolyrics`, [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/)); the sample OpenUtau score (`sakura_demo.ustx`) uses the public-domain traditional Japanese melody *Sakura Sakura*; the Japanese, Spanish, and phoneme sweep clips were created for this repository (Apache-2.0). The Studio ships [League Gothic, Courier Prime, and Kalam](web/public/fonts/) under the SIL Open Font License 1.1.
+Built-in demo clips: English speech comes from LibriSpeech `dev-clean` (`1272-135031-0006`, Panayotov et al. 2015 / OpenSLR 12, CC-BY-4.0); the Japanese anime singing chorus (`sing_demo.wav`) and showcase vocals were rendered from original OpenUtau `.ustx` projects using **CHiAKi (DiffSinger)** (Vocal: CHiAKi (DiffSinger), commercial-use permitted with attribution); the sample OpenUtau scores (`anime_hook_en.ustx`, `sakura_demo.ustx`) and Japanese, Spanish, and phoneme sweep clips are Apache-2.0. The Studio ships [League Gothic, Courier Prime, and Kalam](web/public/fonts/) under the SIL Open Font License 1.1.

@@ -525,6 +525,38 @@ describe("Vocal synth score parsers, Cubism .motion3.json, PSDToolKit .lab, and 
     const tlLab = parseLab(sampleLab, "take.lab");
     expect(tlLab.rhubarbCues.map((c) => c.value)).toEqual(["X", "A", "D", "G", "F"]);
     expect(parseScoreText(sampleSvp, "song.svp").duration).toBeCloseTo(1.25, 3);
+
+    // Real OpenUtau (YamlDotNet) 0-indent dashes + nested pitch.data items
+    const realOpenUtauUstx = [
+      'name: RealOpenUtau',
+      'ustx_version: "0.10"',
+      'tempos:',
+      '- position: 0',
+      '  bpm: 146',
+      'tracks:',
+      '- id: t1',
+      '  track_name: Lead',
+      'voice_parts:',
+      '- duration: 1920',
+      '  track_no: 0',
+      '  position: 0',
+      '  notes:',
+      '  - position: 0',
+      '    duration: 480',
+      '    tone: 69',
+      '    lyric: さ',
+      '    pitch:',
+      '      data:',
+      '      - {x: -40, y: -80, shape: io}',
+      '  - position: 480',
+      '    duration: 480',
+      '    tone: 71',
+      '    lyric: び',
+    ].join("\n");
+    const tlReal = parseUstx(realOpenUtauUstx, "real.ustx");
+    expect(tlReal.notes).toHaveLength(2);
+    expect(tlReal.rhubarbCues.some((c) => c.value === "A")).toBe(true);
+    expect(tlReal.rhubarbCues.some((c) => c.value === "D")).toBe(true);
   });
 
   it("exports spec-compliant Live2D .motion3.json, PSDToolKit .lab, and 5-vowel anime presets", () => {
