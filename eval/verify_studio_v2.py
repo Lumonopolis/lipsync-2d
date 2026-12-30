@@ -461,6 +461,11 @@ def exercise(page: Page, url: str, directory: Path, mobile: bool) -> tuple[dict,
     record("Load OpenUtau .ustx vocal score via Load audio / score", "Instant zero-audio cues A, D, E rendered on xsheet",
            cues=[c["value"] for c in score_state["cues"]])
 
+    # Confirm plain mouth-preset label (zero rival 'Rhubarb' naming on mode toggle)
+    mouth_9_label = page.locator("[data-mouth-set=rhubarb]").inner_text().strip()
+    assert "rhubarb" not in mouth_9_label.lower() and "9-shape" in mouth_9_label.lower(), mouth_9_label
+    assert "rhubarb" in (page.locator("[data-export=json]").get_attribute("title") or "").lower()
+
     # Exercise CC-BY Japanese UTAU singing sample + あいうえお 5-vowel anime mode round-trip & edit preservation
     activate("[data-style=indie]")
     state("s.vectorStyle==='indie'")

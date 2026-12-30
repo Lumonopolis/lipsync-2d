@@ -67,9 +67,9 @@ export function ExportBar({
     { key: "blender", label: "Blender", title: "Blender 5 .py", file: `${baseName}_blender.py`, save: (file: string) => downloadText(file, toBlenderPython(cues, fps), "text/x-python;charset=utf-8") },
     { key: "motion3", label: "Live2D .motion3", title: "Live2D Cubism 3/4/5 .motion3.json", file: `${baseName}.motion3.json`, save: (file: string) => downloadText(file, toLive2DMotion3Json(frames, cues, fps, true, mouthSet === "anime"), "application/json") },
     { key: "lab", label: "AviUtl .lab", title: "AviUtl2 / PSDToolKit 5-vowel .lab", file: `${baseName}.lab`, save: (file: string) => downloadText(file, toPsdToolkitLab(cues), "text/plain") },
-    { key: "json", label: "JSON", title: "Rhubarb JSON", file: `${baseName}.json`, save: (file: string) => downloadText(file, toRhubarbJson(cues, duration, soundFile), "application/json") },
-    { key: "tsv", label: "TSV", title: "Rhubarb TSV", file: `${baseName}.tsv`, save: (file: string) => downloadText(file, toRhubarbTsv(cues), "text/tab-separated-values") },
-    { key: "xml", label: "XML", title: "Rhubarb XML", file: `${baseName}.xml`, save: (file: string) => downloadText(file, toRhubarbXml(cues, duration, soundFile), "application/xml") },
+    { key: "json", label: "JSON", title: "Rhubarb-compatible JSON (.json)", file: `${baseName}.json`, save: (file: string) => downloadText(file, toRhubarbJson(cues, duration, soundFile), "application/json") },
+    { key: "tsv", label: "TSV", title: "Rhubarb-compatible TSV (.tsv)", file: `${baseName}.tsv`, save: (file: string) => downloadText(file, toRhubarbTsv(cues), "text/tab-separated-values") },
+    { key: "xml", label: "XML", title: "Rhubarb-compatible XML (.xml)", file: `${baseName}.xml`, save: (file: string) => downloadText(file, toRhubarbXml(cues, duration, soundFile), "application/xml") },
   ];
 
   async function zip() {

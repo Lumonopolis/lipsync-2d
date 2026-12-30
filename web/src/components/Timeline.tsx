@@ -158,7 +158,7 @@ export function Timeline({ audio, analysis, cues, mouthSet = "rhubarb", fps, fra
                   </g>;
                 })}
               </g>
-              <path d={path} fill="#3b3f4538" stroke="currentColor" strokeWidth=".9" strokeLinejoin="round"/>
+              <path d={path} fill="#79b0c238" stroke="#9fc5d2" strokeWidth=".85" strokeLinejoin="round"/>
               {analysis && <g className="notation" style={{animationDelay: (col*200)+"ms"}}>
                 {spans.map(({i,a,b,value,x,width}) => {
                   if (a >= start + rows || (a < start && b <= start)) return null;
@@ -181,8 +181,8 @@ export function Timeline({ audio, analysis, cues, mouthSet = "rhubarb", fps, fra
                 })}
               </g>}
               {play>=0 && play<rows && <g className="ruler" transform={"translate(0 " + (play+1)*h + ")"}>
-                <rect x="-9" width="130" height="18" fill="#bae0ec77" stroke="var(--print)"/>
-                {Array.from({length:17},(_,k) => <path key={k} d={"M"+(k*7.6-5)+" 0v"+(k%4?3:6)} stroke="var(--print)" strokeWidth=".8"/>)}
+                <rect x="-9" width="130" height="18" fill="#e7a96524" stroke="var(--amber)"/>
+                {Array.from({length:17},(_,k) => <path key={k} d={"M"+(k*7.6-5)+" 0v"+(k%4?3:6)} stroke="var(--amber)" strokeWidth=".8"/>)}
                 <path d={"M-12 "+(-h/2-5)+"l7 5-7 5Z"} fill="var(--carmine)"/>
               </g>}
             </svg>

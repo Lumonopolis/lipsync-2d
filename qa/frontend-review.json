@@ -118,7 +118,7 @@
           "assertions": [
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
-            "SING <=2.50 ms/frame on desktop",
+            "SING <=1.50 ms/frame on desktop",
             "sing_demo 56 -> 44 -> 56 and ja_demo 35 -> 32 -> 35 restored exactly",
             "Manual edits preserved across preset switches; Reset restores active preset"
           ],
@@ -273,7 +273,7 @@
           "assertions": [
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
-            "SING <=2.50 ms/frame on desktop",
+            "SING <=1.50 ms/frame on desktop",
             "sing_demo 56 -> 44 -> 56 and ja_demo 35 -> 32 -> 35 restored exactly",
             "Manual edits preserved across preset switches; Reset restores active preset"
           ],
@@ -460,7 +460,7 @@
           44
         ],
         "shape-X": [
-          85,
+          84,
           106
         ],
         "shape-A": [
@@ -469,7 +469,7 @@
         ],
         "shape-B": [
           83,
-          105
+          104
         ],
         "shape-C": [
           82,
@@ -481,7 +481,7 @@
         ],
         "shape-E": [
           83,
-          105
+          104
         ],
         "shape-F": [
           82,
@@ -489,18 +489,18 @@
         ],
         "shape-G": [
           83,
-          105
+          104
         ],
         "shape-H": [
           82,
           104
         ],
         "load": [
-          171,
+          173,
           36
         ],
         "mic": [
-          108,
+          110,
           36
         ],
         "sample-en": [
@@ -536,7 +536,7 @@
           23
         ],
         "mouthSet-rhubarb": [
-          107,
+          145,
           23
         ],
         "mouthSet-anime": [
@@ -568,31 +568,31 @@
           22
         ],
         "xsheet": [
-          370,
+          368,
           558
         ],
         "split": [
-          59,
+          61,
           40
         ],
         "merge": [
-          59,
+          61,
           40
         ],
         "undo": [
-          51,
+          53,
           40
         ],
         "redo": [
-          51,
+          53,
           40
         ],
         "reset": [
-          59,
+          61,
           40
         ],
         "scrub": [
-          80,
+          82,
           40
         ],
         "export-png-zip": [
@@ -608,15 +608,15 @@
           25
         ],
         "export-spine": [
-          90,
+          89,
           25
         ],
         "export-unity": [
-          90,
+          89,
           25
         ],
         "export-godot": [
-          90,
+          89,
           25
         ],
         "export-blender": [
@@ -632,15 +632,15 @@
           25
         ],
         "export-json": [
-          90,
+          89,
           25
         ],
         "export-tsv": [
-          90,
+          89,
           25
         ],
         "export-xml": [
-          90,
+          89,
           25
         ]
       }
@@ -694,14 +694,14 @@
         ],
         "shape-X": [
           83,
-          105
+          104
         ],
         "shape-A": [
           82,
           104
         ],
         "shape-B": [
-          85,
+          84,
           106
         ],
         "shape-C": [
@@ -714,7 +714,7 @@
         ],
         "shape-E": [
           83,
-          105
+          104
         ],
         "shape-F": [
           82,
@@ -722,18 +722,18 @@
         ],
         "shape-G": [
           83,
-          105
+          104
         ],
         "shape-H": [
           82,
           104
         ],
         "load": [
-          171,
+          173,
           36
         ],
         "mic": [
-          108,
+          110,
           36
         ],
         "sample-en": [
@@ -769,7 +769,7 @@
           23
         ],
         "mouthSet-rhubarb": [
-          107,
+          145,
           23
         ],
         "mouthSet-anime": [
@@ -801,31 +801,31 @@
           22
         ],
         "xsheet": [
-          370,
+          368,
           558
         ],
         "split": [
-          59,
+          61,
           40
         ],
         "merge": [
-          59,
+          61,
           40
         ],
         "undo": [
-          51,
+          53,
           40
         ],
         "redo": [
-          51,
+          53,
           40
         ],
         "reset": [
-          59,
+          61,
           40
         ],
         "scrub": [
-          80,
+          82,
           40
         ],
         "export-png-zip": [
@@ -841,15 +841,15 @@
           25
         ],
         "export-spine": [
-          90,
+          89,
           25
         ],
         "export-unity": [
-          90,
+          89,
           25
         ],
         "export-godot": [
-          90,
+          89,
           25
         ],
         "export-blender": [
@@ -865,15 +865,15 @@
           25
         ],
         "export-json": [
-          90,
+          89,
           25
         ],
         "export-tsv": [
-          90,
+          89,
           25
         ],
         "export-xml": [
-          90,
+          89,
           25
         ]
       }
@@ -886,7 +886,7 @@
   "mobile": {
     "layout": {
       "scrollWidth": 390,
-      "height": 2887,
+      "height": 2891,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],
@@ -904,8 +904,8 @@
           44
         ],
         "shape-X": [
-          68,
-          84
+          67,
+          83
         ],
         "shape-A": [
           65,
@@ -940,11 +940,11 @@
           82
         ],
         "load": [
-          171,
+          173,
           44
         ],
         "mic": [
-          108,
+          110,
           44
         ],
         "sample-en": [
@@ -980,7 +980,7 @@
           44
         ],
         "mouthSet-rhubarb": [
-          91,
+          122,
           44
         ],
         "mouthSet-anime": [
@@ -1012,102 +1012,102 @@
           44
         ],
         "xsheet": [
-          330,
+          328,
           640
         ],
         "split": [
-          77,
+          76,
           44
         ],
         "merge": [
-          77,
+          76,
           44
         ],
         "undo": [
-          77,
+          76,
           44
         ],
         "redo": [
-          77,
+          76,
           44
         ],
         "reset": [
-          161,
+          160,
           44
         ],
         "scrub": [
-          161,
+          160,
           44
         ],
         "prev": [
-          77,
+          76,
           44
         ],
         "next": [
-          77,
+          76,
           44
         ],
         "earlier": [
-          77,
+          76,
           44
         ],
         "later": [
-          77,
+          76,
           44
         ],
         "export-png-zip": [
-          322,
+          320,
           46
         ],
         "export-ae": [
-          322,
+          320,
           46
         ],
         "export-moho": [
-          322,
+          320,
           46
         ],
         "export-spine": [
-          322,
+          320,
           46
         ],
         "export-unity": [
-          322,
+          320,
           46
         ],
         "export-godot": [
-          322,
+          320,
           46
         ],
         "export-blender": [
-          322,
+          320,
           46
         ],
         "export-motion3": [
-          322,
+          320,
           46
         ],
         "export-lab": [
-          322,
+          320,
           46
         ],
         "export-json": [
-          322,
+          320,
           46
         ],
         "export-tsv": [
-          322,
+          320,
           46
         ],
         "export-xml": [
-          322,
+          320,
           46
         ]
       }
     },
     "custom_layout": {
       "scrollWidth": 390,
-      "height": 2988,
+      "height": 2992,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],
@@ -1169,8 +1169,8 @@
           82
         ],
         "shape-B": [
-          68,
-          84
+          67,
+          83
         ],
         "shape-C": [
           65,
@@ -1197,11 +1197,11 @@
           82
         ],
         "load": [
-          171,
+          173,
           44
         ],
         "mic": [
-          108,
+          110,
           44
         ],
         "sample-en": [
@@ -1237,7 +1237,7 @@
           44
         ],
         "mouthSet-rhubarb": [
-          91,
+          122,
           44
         ],
         "mouthSet-anime": [
@@ -1269,95 +1269,95 @@
           44
         ],
         "xsheet": [
-          330,
+          328,
           640
         ],
         "split": [
-          77,
+          76,
           44
         ],
         "merge": [
-          77,
+          76,
           44
         ],
         "undo": [
-          77,
+          76,
           44
         ],
         "redo": [
-          77,
+          76,
           44
         ],
         "reset": [
-          161,
+          160,
           44
         ],
         "scrub": [
-          161,
+          160,
           44
         ],
         "prev": [
-          77,
+          76,
           44
         ],
         "next": [
-          77,
+          76,
           44
         ],
         "earlier": [
-          77,
+          76,
           44
         ],
         "later": [
-          77,
+          76,
           44
         ],
         "export-png-zip": [
-          322,
+          320,
           46
         ],
         "export-ae": [
-          322,
+          320,
           46
         ],
         "export-moho": [
-          322,
+          320,
           46
         ],
         "export-spine": [
-          322,
+          320,
           46
         ],
         "export-unity": [
-          322,
+          320,
           46
         ],
         "export-godot": [
-          322,
+          320,
           46
         ],
         "export-blender": [
-          322,
+          320,
           46
         ],
         "export-motion3": [
-          322,
+          320,
           46
         ],
         "export-lab": [
-          322,
+          320,
           46
         ],
         "export-json": [
-          322,
+          320,
           46
         ],
         "export-tsv": [
-          322,
+          320,
           46
         ],
         "export-xml": [
-          322,
+          320,
           46
         ]
       }

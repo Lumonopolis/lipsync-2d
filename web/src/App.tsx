@@ -1240,8 +1240,10 @@ export function App() {
           </div>
           <div className="hdr"><span className="lg">Mouth</span>
             <button className="box" data-mouth-set="rhubarb" aria-pressed={mouthSet === "rhubarb"}
-              onClick={() => handleMouthSetChange("rhubarb")}><i/>9-Rhubarb</button>
+              title="9 standard mouth shapes (X, A–H)"
+              onClick={() => handleMouthSetChange("rhubarb")}><i/>9-Shape (A–H)</button>
             <button className="box kana-opt" data-mouth-set="anime" aria-pressed={mouthSet === "anime"}
+              title="Anime 5-vowel mouth preset (ん, あ, い, う, え, お)"
               onClick={() => handleMouthSetChange("anime")}><i/><span>あいうえお</span></button>
           </div>
           <div className="hdr"><span className="lg">FPS</span>

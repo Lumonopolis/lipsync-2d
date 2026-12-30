@@ -23,18 +23,31 @@ interface TableProps {
   onStageError: (msg: string) => void;
 }
 
-const graphite = "#3B3F45", blue = "#4A86C8", carmine = "#C8323C", white = "#FFFAF0";
+const inkDark = "#211E24", blue = "#6AA8E8", carmine = "#E55A56", ivory = "#F5EFE4", cardInk = "#E6DFD2";
 const geometry: Record<RhubarbShape, [number, number, number]> = {
   X: [24, 0, 0], A: [28, 0, 0], B: [30, 7, .15], C: [30, 15, .35], D: [30, 25, .45],
   E: [21, 19, .85], F: [12, 11, 1], G: [28, 7, .1], H: [27, 14, .3],
 };
 
-function Mouth({ shape, curves, ghost = false }: { shape: RhubarbShape; curves?: MouthCurves; ghost?: boolean }) {
+function Mouth({
+  shape,
+  curves,
+  ghost = false,
+  darkCard = false,
+}: {
+  shape: RhubarbShape;
+  curves?: MouthCurves;
+  ghost?: boolean;
+  darkCard?: boolean;
+}) {
   const clip = useId();
   const [width, height, round] = geometry[shape];
   const w = Math.max(5.5, width / 2 - (curves && height ? (curves.lipRound - .3) * 1.8 : 0));
   const h = height + (curves && height ? (curves.jawOpen - .5) * 5 : 0);
-  const ink = ghost ? carmine : graphite;
+  const ink = ghost ? "#C8323C" : darkCard ? cardInk : inkDark;
+  const cavity = darkCard ? "#121016" : "#4E2028";
+  const tongue = darkCard ? "#C86A73" : "#D46E78";
+  const teeth = darkCard ? "#EFE9DC" : ivory;
   const k = w * (1 - round * .55);
   const d = shape === "E" || shape === "F"
     ? `M${-w} 0 C${-w} ${-.56*h} ${w} ${-.56*h} ${w} 0 C${w} ${.86*h} ${-w} ${.86*h} ${-w} 0Z`
@@ -42,22 +55,23 @@ function Mouth({ shape, curves, ghost = false }: { shape: RhubarbShape; curves?:
   const lower = "BCD".includes(shape);
   const upperY = Math.max(2.5, h * .25) - .34*h;
   const lowerY = h * .64 - Math.max(2.7, h * .23);
-  return <g fill="none" stroke={ink} strokeWidth={ghost ? 1.55 : 2} strokeLinecap="round" strokeLinejoin="round">
-    {shape === "X" ? <path d="M-12 0 Q-.6 3 12 -.25"/> :
+  return <g fill="none" stroke={ink} strokeWidth={ghost ? 1.5 : 2} strokeLinecap="round" strokeLinejoin="round">
+    {shape === "X" ? <path d="M-11.5 0 Q0 2.6 11.5 -.2"/> :
       shape === "A" ? <>
-        <path d="M-14 0 Q0 -1.6 14 0" strokeWidth="2.7"/>
-        <path d="M-16.5 -2.5q-1.6 2.5 .4 5M16.5 -2.5q1.6 2.5 -.4 5" strokeWidth="1.4"/>
+        <path d="M-13.5 0 Q0 -1.5 13.5 0" strokeWidth="2.5"/>
+        <path d="M-16 -2.4q-1.5 2.4 .4 4.8M16 -2.4q1.5 2.4 -.4 4.8" strokeWidth="1.35"/>
       </> : shape === "G" ? <>
-        <path d="M-14 1 Q0 8 14 1M-14 -4Q0 -6.5 14 -4"/>
-        <path d="M-11.2 -3.5H11.2L10 2.6Q0 3.6 -10 2.6Z" fill={ghost ? "none" : white} strokeWidth="1.6"/>
+        <path d="M-13.5 1 Q0 7.6 13.5 1M-13.5 -3.8Q0 -6.2 13.5 -3.8"/>
+        <path d="M-11 -3.3H11L9.8 2.5Q0 3.4 -9.8 2.5Z" fill={ghost ? "none" : teeth} strokeWidth="1.55"/>
       </> : <>
         <clipPath id={clip}><path d={d}/></clipPath>
-        {!ghost && <g clipPath={`url(#${clip})`} strokeWidth=".9">
-          <path d={d} fill="#5A5452"/>
-          {shape !== "F" && <path d={`M-16 -12H16V${upperY} Q0 ${upperY + .65} -16 ${upperY}Z`} fill={white}/>}
-          {"CDE".includes(shape) && <ellipse cx="0" cy={h * (lower ? .41 : .55)} rx={w * .64} ry={h * .19} fill="#9D8F8F"/>}
-          {lower && <path d={`M-16 ${lowerY}Q0 ${lowerY + .85} 16 ${lowerY}V22H-16Z`} fill={white}/>}
-          {shape === "H" && <path d="M-8 11Q-6 -2 0 -.8 Q6 -1 8 11Z" fill="#9D8F8F"/>}
+        {!ghost && <g clipPath={`url(#${clip})`} strokeWidth=".85">
+          <path d={d} fill={cavity}/>
+          {shape !== "F" && <path d={`M-16 -12H16V${upperY} Q0 ${upperY + .65} -16 ${upperY}Z`} fill={teeth}/>}
+          {"CDE".includes(shape) && <ellipse cx="0" cy={h * (lower ? .43 : .56)} rx={w * .64} ry={h * .2} fill={tongue}/>}
+          {lower && <path d={`M-16 ${lowerY}Q0 ${lowerY + .85} 16 ${lowerY}V22H-16Z`} fill={teeth}/>}
+          {shape === "B" && <path d={`M${-w} 0.4 Q0 1.2 ${w} 0.4`} stroke={darkCard ? "#2A262E" : inkDark} strokeWidth="1.2"/>}
+          {shape === "H" && <path d="M-8 11Q-6 -2 0 -.8 Q6 -1 8 11Z" fill={tongue}/>}
         </g>}
         <path d={d}/>
       </>}
@@ -67,79 +81,150 @@ function Mouth({ shape, curves, ghost = false }: { shape: RhubarbShape; curves?:
 const Disc = memo(function Disc() {
   return <>
     <defs>
-      <filter id="pencil" x="-15%" y="-20%" width="130%" height="140%">
-        <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="grain"/>
-        <feDisplacementMap in="SourceGraphic" in2="grain" scale="1.5" xChannelSelector="R" yChannelSelector="G"/>
-      </filter>
-      <pattern id="hair" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)">
-        <path d="M1 0V4" stroke={graphite} strokeWidth=".93" opacity=".6"/>
-      </pattern>
-      <radialGradient id="light" cy=".45" r=".55">
-        <stop stopColor="#FFF7E4"/><stop offset=".65" stopColor="#FBF3E2"/><stop offset="1" stopColor="#E4E9E6"/>
+      <radialGradient id="light" cy=".45" r=".58">
+        <stop stopColor="#C2BDB2"/><stop offset=".68" stopColor="#ADA89D"/><stop offset="1" stopColor="#8F8B81"/>
       </radialGradient>
       <radialGradient id="spill">
-        <stop offset=".72" stopColor="#FFF0D2" stopOpacity=".2"/><stop offset="1" stopColor="#FFF0D2" stopOpacity="0"/>
+        <stop offset=".68" stopColor="#E7A965" stopOpacity=".11"/><stop offset="1" stopColor="#E7A965" stopOpacity="0"/>
       </radialGradient>
       <clipPath id="unlit"><path clipRule="evenodd" d="M0 0H860V600H0Z M158 312a252 252 0 1 0 504 0a252 252 0 1 0 -504 0"/></clipPath>
       <clipPath id="glass"><circle cx="410" cy="312" r="252"/></clipPath>
     </defs>
-    <circle cx="410" cy="312" r="324" fill="url(#spill)"/>
-    <circle cx="410" cy="312" r="267" fill="#0F1517" stroke="#344146"/>
+    <circle cx="410" cy="312" r="326" fill="url(#spill)"/>
+    <circle cx="410" cy="312" r="268" fill="#0C1014" stroke="#2D3742" strokeWidth="1.4"/>
     {Array.from({ length: 72 }, (_, i) =>
       <path key={i} transform={`rotate(${i*5} 410 312)`} d={i % 6 ? "M410 56v-4" : "M410 56v-8"}
-        stroke="#7D8B8E" strokeWidth={i % 6 ? .75 : 1.2}/>)}
-    <circle cx="410" cy="312" r="252" fill="url(#light)"/>
+        stroke={i % 6 ? "#556470" : "#8EA0AE"} strokeWidth={i % 6 ? .8 : 1.25}/>)}
+    <circle cx="410" cy="312" r="252" fill="url(#light)" stroke="#232B33" strokeWidth="1.2"/>
     <g clipPath="url(#unlit)">
-      <rect transform="rotate(-3 410 312)" x="141" y="86" width="540" height="440" opacity=".17"/>
-      <rect transform="rotate(-3 410 312)" x="140" y="82" width="540" height="440" fill="#B9BCB4" opacity=".9"/>
+      <rect transform="rotate(-3 410 312)" x="142" y="88" width="540" height="440" fill="#000" opacity=".42"/>
+      <rect transform="rotate(-3 410 312)" x="140" y="82" width="540" height="440" fill="#232A32" stroke="#36424E" strokeWidth="1.1"/>
     </g>
     <g clipPath="url(#glass)">
-      <rect x="140" y="82" width="540" height="440" transform="rotate(-3 410 312)" fill="#FFFAF0" opacity=".78"/>
+      <rect x="140" y="82" width="540" height="440" transform="rotate(-3 410 312)" fill="#D6D1C5" opacity=".28"/>
     </g>
-    <g transform="rotate(-3 410 312)" fill="#1A2224">
-      <path d="M254 519H566V531H254Z" fill="#2A3235"/>
-      <path d="M255 520H565" stroke="#566368"/>
-      <rect x="291" y="499" width="36" height="9" rx="4"/>
-      <circle cx="410" cy="504" r="7"/>
-      <rect x="493" y="499" width="36" height="9" rx="4"/>
+    <g transform="rotate(-3 410 312)" fill="#0C1014">
+      <path d="M254 519H566V531H254Z" fill="#1E252D" stroke="#323E4A" strokeWidth=".9"/>
+      <path d="M255 520H565" stroke="#536473" strokeWidth=".9"/>
+      <rect x="291" y="499" width="36" height="9" rx="4" stroke="#3C4957" strokeWidth=".7"/>
+      <circle cx="410" cy="504" r="7" stroke="#3C4957" strokeWidth=".7"/>
+      <rect x="493" y="499" width="36" height="9" rx="4" stroke="#3C4957" strokeWidth=".7"/>
     </g>
   </>;
 });
 
-const Portrait = memo(function Portrait({ mira }: { mira: boolean }) {
+const CelPortrait = memo(function CelPortrait({ mira, jaw }: { mira: boolean; jaw: number }) {
+  if (mira) {
+    return <>
+      {/* Subtle studio non-photo blue registration guides */}
+      <g fill="none" stroke="#4D84BA" opacity=".22" strokeWidth=".9">
+        <path d="M140 34V256M64 130H216"/>
+        <circle cx="140" cy="126" r="66" strokeDasharray="3 4"/>
+      </g>
+      {/* Back hair silhouette (deep indigo-slate cel) */}
+      <path
+        d="M72 132 C68 68, 102 38, 140 38 C178 38, 212 68, 208 132 L205 202 C196 208, 186 202, 180 194 L100 194 C94 202, 84 208, 75 202 Z"
+        fill="#273147" stroke={inkDark} strokeWidth="2.3" strokeLinejoin="round"
+      />
+      {/* Back hair shadow plane */}
+      <path d="M80 166 L200 166 L197 196 L83 196 Z" fill="#1B2233" opacity=".68"/>
+      {/* Neck + warm cel shadow cast by jaw */}
+      <path d="M123 192 L123 230 L157 230 L157 192 Z" fill="#F0CEB5" stroke={inkDark} strokeWidth="2.1"/>
+      <path d={`M123 ${196 + jaw * .4} Q140 ${214 + jaw} 157 ${196 + jaw * .4} L157 ${212 + jaw * .5} Q140 ${222 + jaw * .6} 123 ${212 + jaw * .5} Z`} fill="#D5A68C"/>
+      {/* Collar & studio jacket shoulders */}
+      <path d="M62 254 C70 222, 104 218, 140 218 C176 218, 210 222, 218 254 Z" fill="#3B4D6B" stroke={inkDark} strokeWidth="2.3" strokeLinejoin="round"/>
+      <path d="M114 220 L140 239 L166 220" fill="none" stroke="#DCE2EA" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/>
+      <path d="M114 220 L140 239 L166 220" fill="none" stroke={inkDark} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+      {/* Ears */}
+      <path d="M82 132 C72 130, 72 152, 85 154" fill="#F2D2BA" stroke={inkDark} strokeWidth="2" strokeLinecap="round"/>
+      <path d="M198 132 C208 130, 208 152, 195 154" fill="#F2D2BA" stroke={inkDark} strokeWidth="2" strokeLinecap="round"/>
+      {/* Face cel fill + subtle jaw motion */}
+      <path
+        d={`M84 112 C84 68, 196 68, 196 112 L193 ${150 + jaw * .35} C188 ${184 + jaw * .8}, 160 ${202 + jaw}, 140 ${204 + jaw} C120 ${202 + jaw}, 92 ${184 + jaw * .8}, 87 ${150 + jaw * .35} Z`}
+        fill="#F8DEC9" stroke={inkDark} strokeWidth="2.3" strokeLinejoin="round"
+      />
+      {/* Bang cast shadow + soft cheek warmth */}
+      <path d="M86 106 Q140 120 194 106 L194 92 Q140 84 86 92 Z" fill="#DFB69D" opacity=".55"/>
+      <ellipse cx="98" cy="149" rx="9" ry="4.2" fill="#E68A82" opacity=".32"/>
+      <ellipse cx="182" cy="149" rx="9" ry="4.2" fill="#E68A82" opacity=".32"/>
+      {/* Expressive anime studio eyes */}
+      {[113, 167].map((cx, idx) => (
+        <g key={cx}>
+          <ellipse cx={cx} cy="130" rx="13.5" ry="12" fill="#FCFBF8" stroke={inkDark} strokeWidth="1.6"/>
+          <ellipse cx={cx + (idx ? -1 : 1)} cy="131" rx="8" ry="9.8" fill="#3B629E"/>
+          <ellipse cx={cx + (idx ? -1 : 1)} cy="134" rx="6.2" ry="5.5" fill="#6D95CF" opacity=".7"/>
+          <ellipse cx={cx + (idx ? -1 : 1)} cy="130.5" rx="4.2" ry="5.2" fill="#181D2B"/>
+          <circle cx={cx - 3.2} cy="126.2" r="2.7" fill="#FFFFFF"/>
+          <circle cx={cx + 3.6} cy="135.2" r="1.4" fill="#FFFFFF" opacity=".9"/>
+          <path d={`M${cx - 15} 125 Q${cx} 114.5 ${cx + 15} 125`} fill="none" stroke={inkDark} strokeWidth="3.3" strokeLinecap="round"/>
+          <path d={`M${cx - 10} 142 Q${cx} 144.2 ${cx + 10} 142`} fill="none" stroke={inkDark} strokeWidth="1.2" opacity=".7" strokeLinecap="round"/>
+        </g>
+      ))}
+      {/* Thin round glasses + bridge */}
+      <g fill="none" stroke="#2D3645" strokeWidth="1.55" opacity=".82">
+        <circle cx="113" cy="131" r="17.5"/>
+        <circle cx="167" cy="131" r="17.5"/>
+        <path d="M130.5 130 Q140 125 149.5 130M88 128 L95.5 130M184.5 130 L192 128"/>
+      </g>
+      {/* Eyebrows + clean anime nose mark */}
+      <path d="M99 109 Q113 103.5 125 108.5 M155 108.5 Q167 103.5 181 109" fill="none" stroke="#222938" strokeWidth="2.1" strokeLinecap="round"/>
+      <path d="M139 144 L141.5 148.5" fill="none" stroke={inkDark} strokeWidth="1.8" strokeLinecap="round"/>
+      {/* Layered front bangs + cel specular ribbon */}
+      <path
+        d="M78 118 C76 64, 108 42, 140 42 C172 42, 204 64, 202 118 L192 92 L182 115 L167 84 L146 115 L133 82 L111 112 L96 86 Z"
+        fill="#33405C" stroke={inkDark} strokeWidth="2.2" strokeLinejoin="round"
+      />
+      <path d="M98 76 Q118 65 136 72 M148 72 Q166 66 184 78" fill="none" stroke="#6E82A8" strokeWidth="2.8" strokeLinecap="round" opacity=".55"/>
+    </>;
+  }
+
   return <>
-    <g fill="none" stroke={blue} opacity=".75">
-      <circle cx="140" cy="118" r="64"/>
-      <path d="M140 40Q137 140 140 226M74 125Q140 132 206 125M104 170Q140 177 176 170M82 138Q94 208 140 214Q186 208 198 138"/>
-      <path d="M118 150H162" strokeDasharray="3 3"/>
+    {/* Subtle studio non-photo blue registration guides */}
+    <g fill="none" stroke="#4D84BA" opacity=".22" strokeWidth=".9">
+      <path d="M140 34V256M64 130H216"/>
+      <circle cx="140" cy="126" r="66" strokeDasharray="3 4"/>
     </g>
-    <g filter="url(#pencil)" fill="none" stroke={graphite} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      {mira ? <>
-        <path d="M74 152 C62 90 92 40 140 40 C188 40 218 90 206 152 C204 168 198 178 189 182 L189 112 C182 90 168 84 158 96 C150 80 132 80 124 96 C114 84 98 90 91 112 L91 182 C82 178 76 168 74 152Z" fill="url(#hair)" strokeWidth="2.1"/>
-        <path d="M91 112 C98 96 110 92 124 96 M158 96 C170 92 184 98 189 112M126 57Q137 49 146 50M152 58Q163 58 171 66" strokeWidth="1.4"/>
-        <path d="M101 111 Q112 105 124 109 M156 109 Q168 105 179 111" strokeWidth="2.3"/>
-        <path d="M92 126L98 128M128 128Q140 121 152 128M182 128L188 126M141 140Q136 151 143 153" strokeWidth="1.9"/>
-        {[113,167].map(x => <g key={x}>
-          <circle cx={x} cy="130" r="15" strokeWidth="1.9"/>
-          <ellipse cx={x} cy="131" rx="4.6" ry="5.8" fill={graphite} stroke="none"/>
-          <circle cx={x-1.5} cy="128.5" r="1.5" fill={white} stroke="none"/>
-        </g>)}
-        <path d="M104 150h.1M110 156h.1M98 156h.1M176 150h.1M170 156h.1M182 156h.1M106 147h.1M174 147h.1" strokeWidth="2.45"/>
-        <path d="M114 228 Q140 236 166 228 L168 240 Q140 248 112 240Z M60 252 C68 240 96 236 112 240 M168 240 C184 236 212 240 220 252"/>
-      </> : <>
-        <path d="M80 112 C70 80 88 50 118 46 C126 34 150 32 162 42 C186 40 206 62 200 96 C204 104 202 112 196 116 C190 100 176 92 166 98 C158 86 140 86 132 96 C122 88 104 92 96 108 C90 104 84 108 80 112Z" fill="url(#hair)" strokeWidth="2.1"/>
-        <path d="M140 42 C134 26 152 20 154 32 M100 70 C108 62 116 64 120 58 M148 56 C156 52 164 56 170 50" strokeWidth="1.6"/>
-        <path d="M88 118 C72 110 70 142 90 148 M84 126 C80 130 82 138 88 140 M192 118 C208 110 210 142 190 148 M196 126 C200 130 198 138 192 140" strokeWidth="1.9"/>
-        <path d="M100 107 C107 98 120 97 128 103 M153 106 C162 103 172 103 181 108" strokeWidth="2.6"/>
-        {[114,166].map(x => <g key={x}>
-          <ellipse cx={x} cy="125" rx="9.5" ry="11.5" strokeWidth="1.8"/>
-          <circle cx={x+3.5} cy="127" r="4.6" fill={graphite} stroke="none"/>
-          <circle cx={x+2} cy="125" r="1.5" fill={white} stroke="none"/>
-        </g>)}
-        <path d="M139 130 C134 141 127 149 134 155 C140 160 149 157 151 150 C152 146 148 143 144 145"/>
-        <path d="M102 240 L122 227 L140 242 L158 227 L178 240 M58 252 C68 238 94 234 102 240 M178 240 C186 234 212 238 222 252"/>
-      </>}
-    </g>
+    {/* Neck + dynamic chin-cast shadow */}
+    <path d="M121 192 L121 232 L159 232 L159 192 Z" fill="#E8C2A4" stroke={inkDark} strokeWidth="2.1"/>
+    <path d={`M121 ${196 + jaw * .4} Q140 ${215 + jaw} 159 ${196 + jaw * .4} L159 ${214 + jaw * .5} Q140 ${224 + jaw * .6} 121 ${214 + jaw * .5} Z`} fill="#C9997C"/>
+    {/* Clean indie studio sweater & collar shoulders */}
+    <path d="M60 254 C68 222, 102 216, 140 216 C178 216, 212 222, 220 254 Z" fill="#3B5B6E" stroke={inkDark} strokeWidth="2.3" strokeLinejoin="round"/>
+    <path d="M114 218 L140 236 L166 218" fill="#E8E1D4" stroke={inkDark} strokeWidth="2" strokeLinejoin="round"/>
+    <path d="M114 218 L124 234 L140 227 L156 234 L166 218" fill="none" stroke={inkDark} strokeWidth="1.9" strokeLinejoin="round"/>
+    {/* Balanced ears */}
+    <path d="M84 126 C72 124, 71 150, 86 153" fill="#EDCCB1" stroke={inkDark} strokeWidth="2.1" strokeLinecap="round"/>
+    <path d="M81 134 C77 137, 78 144, 84 146" fill="none" stroke="#B78C72" strokeWidth="1.4" strokeLinecap="round"/>
+    <path d="M196 126 C208 124, 209 150, 194 153" fill="#EDCCB1" stroke={inkDark} strokeWidth="2.1" strokeLinecap="round"/>
+    <path d="M199 134 C203 137, 202 144, 196 146" fill="none" stroke="#B78C72" strokeWidth="1.4" strokeLinecap="round"/>
+    {/* Sculpted cel face & jaw */}
+    <path
+      d={`M85 112 C84 68, 196 68, 195 112 L193 ${152 + jaw * .35} C189 ${188 + jaw * .85}, 163 ${204 + jaw}, 140 ${206 + jaw} C117 ${204 + jaw}, 91 ${188 + jaw * .85}, 87 ${152 + jaw * .35} Z`}
+      fill="#F3D4BA" stroke={inkDark} strokeWidth="2.3" strokeLinejoin="round"
+    />
+    {/* Subtle cel side-plane shadow & cheek warmth */}
+    <path d={`M176 96 C190 116, 190 158, 174 ${188 + jaw * .6} C186 ${174 + jaw * .5}, 193 ${150 + jaw * .3}, 194 112 Z`} fill="#DFB597" opacity=".48"/>
+    <ellipse cx="100" cy="147" rx="8.5" ry="4" fill="#DC8374" opacity=".26"/>
+    <ellipse cx="180" cy="147" rx="8.5" ry="4" fill="#DC8374" opacity=".26"/>
+    {/* Expressive editorial-indie eyes */}
+    {[114, 166].map((cx) => (
+      <g key={cx}>
+        <ellipse cx={cx} cy="127" rx="11.5" ry="9.5" fill="#FCFBF8" stroke={inkDark} strokeWidth="1.6"/>
+        <circle cx={cx + 1.2} cy="127.5" r="5.8" fill="#3B4F5C"/>
+        <circle cx={cx + 1.2} cy="127.5" r="3.4" fill="#1B1F26"/>
+        <circle cx={cx - 1.5} cy="124.8" r="1.9" fill="#FFFFFF"/>
+        <path d={`M${cx - 13} 123.5 Q${cx} 114.5 ${cx + 13} 123.5`} fill="none" stroke={inkDark} strokeWidth="3" strokeLinecap="round"/>
+      </g>
+    ))}
+    {/* Confident eyebrows & clean studio nose */}
+    <path d="M99 107 Q114 101 128 106.5 M152 106.5 Q166 101 181 107" fill="none" stroke="#2D2421" strokeWidth="2.9" strokeLinecap="round"/>
+    <path d="M139 126 L136 144 Q140 147 146 145" fill="none" stroke={inkDark} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/>
+    <path d="M135 147 Q141 151 147 147" fill="none" stroke="#C9997C" strokeWidth="1.4" opacity=".7" strokeLinecap="round"/>
+    {/* Swept warm-espresso cel hair with layered fringe & highlight band */}
+    <path
+      d="M80 116 C72 78, 92 44, 130 40 C138 34, 152 36, 156 42 C176 44, 194 56, 200 76 C206 94, 204 108, 198 122 C192 102, 180 90, 162 92 L152 84 L144 92 C128 84, 110 88, 98 98 C89 100, 85 107, 80 116 Z"
+      fill="#392E2B" stroke={inkDark} strokeWidth="2.3" strokeLinejoin="round"
+    />
+    <path d="M98 73 Q126 57 162 62 M116 80 Q142 70 174 75" fill="none" stroke="#6F5C54" strokeWidth="2.4" strokeLinecap="round" opacity=".52"/>
   </>;
 });
 
@@ -147,13 +232,9 @@ function Character({ shape, previous, style, curves }: Pick<TableProps, "shape" 
   const mira = style === "indie";
   const jaw = curves ? curves.jawOpen * 4.5 : shape === "D" ? 4 : shape === "C" || shape === "E" ? 2.5 : 0;
   return <g transform="translate(211.2 108.4) scale(1.42)">
-    <Portrait mira={mira}/>
-    <path d={mira
-      ? `M92 116 C92 156 104 ${194+jaw} 140 ${204+jaw} C176 ${194+jaw} 188 156 188 116 M124 ${197+jaw}L124 230 M156 ${197+jaw}L156 230`
-      : `M88 110 C84 150 98 ${196+jaw} 140 ${208+jaw} C182 ${196+jaw} 196 150 192 110 M124 ${201+jaw}L122 227 M156 ${201+jaw}L158 227`}
-      fill="none" stroke={graphite} strokeLinecap="round" strokeWidth="2.1" filter="url(#pencil)"/>
-    {previous && <g transform="translate(138 171.5) scale(1.2)" opacity=".38"><Mouth shape={previous} ghost/></g>}
-    <g transform={`translate(140 ${170+jaw*.25}) scale(1.15)`} filter="url(#pencil)"><Mouth shape={shape} curves={curves}/></g>
+    <CelPortrait mira={mira} jaw={jaw}/>
+    {previous && <g transform="translate(139 170.5) scale(1.16)" opacity=".34"><Mouth shape={previous} ghost/></g>}
+    <g transform={`translate(140 ${170 + jaw * .25}) scale(1.15)`}><Mouth shape={shape} curves={curves}/></g>
   </g>;
 }
 
@@ -243,22 +324,22 @@ function CustomArt({ customRig: rig, shape, onUpdateCustomRig: update, onStageEr
           style={{ left: x+"%", top: y+"%", width: size+"%" }}/>}
       </div>
       {guide && <>
-        <svg id="field" ref={field} viewBox="0 0 100 100" fill="none" stroke={blue} aria-hidden>
-          <path d="M0 0H100V100H0ZM50 -3V103M-3 50H103" strokeWidth=".3" opacity=".72"/>
-          <path d="M0 0L100 100M0 100L100 0" strokeWidth=".2" strokeDasharray="1 1" opacity=".5"/>
+        <svg id="field" ref={field} viewBox="0 0 100 100" fill="none" stroke="#2D68A8" aria-hidden>
+          <path d="M0 0H100V100H0ZM50 -3V103M-3 50H103" strokeWidth=".3" opacity=".68"/>
+          <path d="M0 0L100 100M0 100L100 0" strokeWidth=".2" strokeDasharray="1 1" opacity=".46"/>
           {Array.from({ length: 11 }, (_, i) => {
             const t = (i+1)*100/12;
-            return <path key={i} d={`M${t} 0V100M0 ${t}H100`} strokeWidth=".18" opacity=".37"/>;
+            return <path key={i} d={`M${t} 0V100M0 ${t}H100`} strokeWidth=".18" opacity=".35"/>;
           })}
           {Array.from({ length: 12 }, (_, i) =>
             <text key={i} x="-2" y={(i+.64)*100/12} fontFamily="CP" fontWeight="700" fontSize="3.2"
-              textAnchor="end" fill={blue} stroke="none">{i+1}</text>)}
+              textAnchor="end" fill="#6AA8E8" stroke="none">{i+1}</text>)}
         </svg>
         <div className="mouth-box" style={{ width: size+"%", left: x+"%", top: y+"%" }}>
           <button type="button" id="cross" aria-label={`Place mouth, ${x}% across, ${y}% down. Use arrow keys.`}
             data-x={x} data-y={y} {...handlers(false)}>
             <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden>
-              <path d="M22 2V13M22 31V42M2 22H13M31 22H42" stroke={white} strokeWidth="3"/>
+              <path d="M22 2V13M22 31V42M2 22H13M31 22H42" stroke="#111519" strokeWidth="3.2"/>
               <path d="M22 2V13M22 31V42M2 22H13M31 22H42M22 20V24M20 22H24" stroke={blue} strokeWidth="1.7"/>
             </svg>
           </button>
@@ -298,7 +379,7 @@ export function LightTable(props: TableProps) {
         <Disc/>
         <g transform="rotate(-3 410 312)">
           {style !== "custom" && <Character {...props}/>}
-          <text x="662" y="116" className="drawing-number" textAnchor="end" fill={graphite}>{String(frame).padStart(4,"0")}</text>
+          <text x="662" y="116" className="drawing-number" textAnchor="end" fill="#B8C2CC">{String(frame).padStart(4,"0")}</text>
         </g>
       </svg>
       {style === "custom" && <CustomArt {...props}/>}
@@ -308,9 +389,9 @@ export function LightTable(props: TableProps) {
 
 const CardArt = memo(function CardArt({ shape }: { shape: RhubarbShape }) {
   return <svg viewBox="0 0 82 104" aria-hidden>
-    <g fill="#1D2629" opacity=".9"><circle cx="25" cy="7" r="2.6"/><circle cx="57" cy="7" r="2.6"/></g>
+    <g fill="#0C1014" stroke="#303B47" strokeWidth=".7"><circle cx="25" cy="7" r="2.6"/><circle cx="57" cy="7" r="2.6"/></g>
     <text x="7" y="31" className="letter">{shape}</text>
-    <g transform="translate(41 54) scale(1.53)" filter="url(#pencil)"><Mouth shape={shape}/></g>
+    <g transform="translate(41 55) scale(1.48)"><Mouth shape={shape} darkCard/></g>
     <text x="41" y="96" textAnchor="middle" className="hint">
       {shape === "B" ? "k s t d" : RHUBARB_DESCRIPTIONS[shape].phonemes.replaceAll(",", "")}
     </text>
@@ -341,9 +422,9 @@ const AnimeCardArt = memo(function AnimeCardArt({
   hint: string;
 }) {
   return <svg viewBox="0 0 82 104" aria-hidden>
-    <g fill="#1D2629" opacity=".9"><circle cx="25" cy="7" r="2.6"/><circle cx="57" cy="7" r="2.6"/></g>
+    <g fill="#0C1014" stroke="#303B47" strokeWidth=".7"><circle cx="25" cy="7" r="2.6"/><circle cx="57" cy="7" r="2.6"/></g>
     <text x="7" y="30" className="letter kana">{kana}</text>
-    <g transform="translate(41 55) scale(1.53)" filter="url(#pencil)"><Mouth shape={rhubarb}/></g>
+    <g transform="translate(41 56) scale(1.48)"><Mouth shape={rhubarb} darkCard/></g>
     <text x="41" y="96" textAnchor="middle" className="hint">{hint}</text>
   </svg>;
 });
@@ -391,9 +472,9 @@ export function Curves({ curves }: { curves?: MouthCurves }) {
       const value = values[i] ?? 0;
       return <div key={name} role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={1} aria-valuenow={value}>
         <svg viewBox="0 0 40 178" aria-hidden>
-          <path stroke={blue} strokeWidth="1.2" d="M20 11V167"/>
+          <path stroke="#5B8EA3" strokeWidth="1.2" d="M20 11V167"/>
           {Array.from({ length: 11 }, (_, k) => <path key={k} d={k%5 ? "M15 0H25" : "M11 0H29"}
-            transform={`translate(0 ${167-15.6*k})`} stroke={blue} strokeWidth={k%5 ? .85 : 1.2}/>)}
+            transform={`translate(0 ${167-15.6*k})`} stroke="#5B8EA3" strokeWidth={k%5 ? .85 : 1.2}/>)}
           <path d="M7 -5L17 0L7 5M18 0H33" transform={`translate(0 ${167-156*value})`} stroke={carmine}
             fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2"/>
         </svg>
