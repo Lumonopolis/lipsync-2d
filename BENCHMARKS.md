@@ -2,11 +2,30 @@
 
 This document collects the full `lipsync-2d v0.5.0` evaluation tables, singing and rival head-to-head results, quantization checks, noisy/BGM benchmarks, latency and cross-runtime parity measurements, and headless DCC checks.
 
-## 1. Singing & Anime 5-Vowel Head-to-Head (`v0.5.0` vs `v0.4.0` vs `tsubaki39/pyoko`)
+## 1. Singing & Anime 5-Vowel Head-to-Head (`v0.5.0` Shipped `Q4 + VocalGate v4e` vs Rivals)
 
-Speech-trained lip-sync models routinely snap to closed silence during sustained vocal notes. `v0.5.0` fine-tunes on CC-BY-4.0 singing corpora (`wik-wav/lem-singing-corpus`, credit `wik_wav`, and `VocalSet 1.1`, Zenodo `1442513`) and adds direct 15-viseme → 6-class anime vowel decoding (`N/ん, a/あ, i/い, u/う, e/え, o/お`) without consonant-to-vowel collapse (see [eval/results_v05_singing_and_rivals.json](eval/results_v05_singing_and_rivals.json)).
+Speech-trained lip-sync models routinely snap to closed silence during sustained vocal notes. `v0.5.0` fine-tunes `LipSyncStudent` on CC-BY-4.0 singing corpora (`wik-wav/lem-singing-corpus`, credit `wik_wav`, and `VocalSet 1.1`, Zenodo `1442513`), pairs it with a `~78 KiB` causal `VocalGate v4e` (`66.7K` params, `c=48`, `d=1..32`, trained on public speech/BGM pools plus the same 14 `VocalSet` training singers), and adds direct 15-viseme → 6-class anime vowel decoding (`N/ん, a/あ, i/い, u/う, e/え, o/お`) without consonant-to-vowel collapse.
 
-### Held-out singing corpora (`v0.4.0` vs `v0.5.0`, `R9` and `R9→anime6`)
+> **Train-split vs zero-shot disclosure:** On `LEM 200` and `VocalSet 635`, `lipsync-2d v0.5.0` trained on disjoint partitions of the same corpora (`LEM` official `train` key-disjoint from `val`/`test`; `VocalSet` 14 training singers `female1–6, male1–8`, with `female7, male9` validation and `female8, female9, male10, male11` strictly unseen test). `Rhubarb v1.14.0` (`-r phonetic --extendedShapes GHX`) and `tsubaki39/pyoko` (`TonePrism v1`) were evaluated out-of-the-box zero-shot on both singing sets. Only **TIMIT 90-speaker test** (Section 2) is zero-shot for all three systems.
+
+### Shipped end-to-end production pipeline vs raw weights & zero-shot rivals
+
+Evaluated end-to-end through the actual shipped `Q4_g64 + VocalGate v4e` Viterbi pipeline (`denoise="auto"` default and `"on"`; see [eval/results_vocalgate_v4e_gate.json](eval/results_vocalgate_v4e_gate.json)) alongside ungated `FP16` student outputs and rivals on the full `LEM 200` (`39,654` frames) and unseen-4-singer `VocalSet 635` (`225,069` frames) test splits:
+
+| Model / Pipeline | `LEM 200` Clean (`R9` / `A6` / `V5` / Open) | `VocalSet 635` Clean (`R9` / `A6` / `V5` / Open) | `VocalSet 635` `+0 dB` BGM (`R9` / `A6` / `V5` / Open) |
+| --- | ---: | ---: | ---: |
+| **`lipsync-2d v0.5 Q4+VG v4e` (`auto`, shipped)** | **`0.8310 / 0.9261 / 0.9183`** (`95.6%`) | **`0.8718 / 0.8725 / 0.8826`** (`96.5%`) | **`0.3924 / 0.3897 / 0.4014`** (`60.8%`) |
+| **`lipsync-2d v0.5 Q4+VG v4e` (`on`)** | `0.7257 / 0.8859 / 0.8809` (`89.0%`) | `0.8519 / 0.8528 / 0.8601` (`95.3%`) | `0.3749 / 0.3717 / 0.3791` (`59.0%`) |
+| `lipsync-2d v0.5 FP16` (raw ungated / `--denoise off`) | `0.8490 / 0.9307 / 0.9219` (`96.7%`) | `0.8997 / 0.9000 / 0.8966` (`99.6%`) | — |
+| `lipsync-2d v0.5 Q4+VG v4d` (`e1083ba`, superseded) | `0.8301 / 0.9261 / 0.9181` (`95.7%`) | `0.4846 / 0.4854 / 0.5207` (`39.1%`) | `0.2375 / 0.2366 / 0.2338` (`26.2%`) |
+| `tsubaki39/pyoko` (`TonePrism v1`, zero-shot) | `— / 0.5416 / 0.5147` (`94.6%`) | `— / 0.2688 / 0.2714` (`29.9%`) | — |
+| Official `Rhubarb v1.14.0` (zero-shot) | `0.2880 / 0.3110 / 0.2699` (`93.0%`) | `0.1949 / 0.1869 / 0.1228` (`77.7%`) | — |
+
+On unseen `VocalSet 635` clean singing, `VocalGate v4e` cuts gate false closure from `60.9%` (`v4d`) to **`3.45%`** (`female8 94.1%`, `female9 97.2%`, `male10 98.1%`, `male11 96.9%` open; predicted silence `14.4%` vs `12.3%` GT), recovering `97%` of raw ungated `FP16` (`0.8997`). At `+0 dB` held-out polyphonic BGM, `v4e` more than doubles active open recall (`26.2% -> 60.8%`; `male10 73.0%`, `male11 76.1%`, `female8 52.3%`, `female9 44.0%`), though quiet/breathy female passages (`breathy 41.2%`, `messa 41.7%`, `trill 41.8%`) remain partially gated (`35.4%` gate false closure overall at `+0 dB`).
+
+### Held-out singing corpora (`v0.4.0` vs `v0.5.0` raw student ceiling, `R9` and `R9→anime6`)
+
+Raw ungated student outputs (`eval/results_v05_singing_and_rivals.json`) isolate the backbone gain from `v0.4.0` to `v0.5.0`:
 
 | Singing Split | `lipsync-2d v0.4.0` (`R9` / `R9→A6` / Open %) | `lipsync-2d v0.5.0` (`R9` / `R9→A6` / Open %) | Delta (`R9` / `R9→A6`) |
 | --- | ---: | ---: | ---: |
@@ -16,9 +35,9 @@ Speech-trained lip-sync models routinely snap to closed silence during sustained
 
 ### Direct 6-class anime vowel comparison vs `tsubaki39/pyoko` (`TonePrism v1`, `1.57 MiB` GGUF)
 
-Evaluated identically across all vowel and silence/bilabial closure frames (`N, a, i, u, e, o`; `pyoko` decoded via `pyoko-web` at 50 Hz aligned centers; `lipsync-2d` decoded via `viseme15_probs_to_anime6`; TIMIT evaluated on the first 90 unique speakers in the test split):
+Evaluated identically across all vowel and silence/bilabial closure frames (`N, a, i, u, e, o`; `pyoko` decoded via `pyoko-web` at 50 Hz aligned centers; `lipsync-2d` decoded via `viseme15_probs_to_anime6`; TIMIT evaluated zero-shot on the first 90 unique speakers in the test split):
 
-| Benchmark (All-6 F1 / Vowel-5 F1 / Closure %) | `pyoko` (`TonePrism v1`) | `lipsync-2d v0.4` | `lipsync-2d v0.5` (FP16) | `lipsync-2d v0.5` (`Q4_g64`, `1.85 MiB`) |
+| Benchmark (All-6 F1 / Vowel-5 F1 / Closure %) | `pyoko` (`TonePrism v1`) | `lipsync-2d v0.4` | `lipsync-2d v0.5` (FP16) | `lipsync-2d v0.5` (`Q4_g64`, raw) |
 | --- | ---: | ---: | ---: | ---: |
 | **`lem-singing-corpus` Val — All (`3,817` frames)** | `0.496 / 0.403` (`93.1%`) | `0.350 / 0.334` (`98.9%`) | **`0.922 / 0.908` (`97.8%`)** | **`0.933 / 0.921` (`98.1%`)** |
 | **`lem-singing-corpus` Val — JA (`2,103` frames)** | `0.663 / 0.471` (`93.1%`) | `0.282 / 0.154` (`100.0%`) | **`0.980 / 0.981` (`97.5%`)** | **`0.985 / 0.990` (`97.5%`)** |
@@ -30,12 +49,12 @@ Evaluated identically across all vowel and silence/bilabial closure frames (`N, 
 
 `tsubaki39/pyoko v0.6.0` (MIT/Apache-2.0, `1.53M`-param causal Conv1D in `1.57 MiB` `Q8_0` GGUF bundled inside a `1.70 MiB` Rust/WASM `AudioWorklet` + C FFI) targets **real-time continuous Live2D/VRM streaming** from live TTS or microphone audio, whereas `lipsync-2d v0.5.0` targets **offline and real-time 2D animation keyframing, singing/MV production, and DCC pipelines**. Measured head-to-head in Node.js on the same Mac M4 Max CPU:
 
-| Dimension | `tsubaki39/pyoko v0.6.0` (`TonePrism v1`) | `lipsync-2d v0.5.0` (`Q4_g64`) |
+| Dimension | `tsubaki39/pyoko v0.6.0` (`TonePrism v1`) | `lipsync-2d v0.5.0` (`Q4_g64 + VocalGate v4e`) |
 | --- | --- | --- |
 | **Streaming lookahead & cadence** | **`10 ms` (`1` tick), `100 Hz` continuous** | `40 ms`, `50 Hz` (`20 ms` frame) |
-| **All-in-one WASM payload** | **`1.70 MiB`** (`pyoko.wasm` incl. `1.57 MiB` GGUF) | `1.88 MiB` (`26.5 KiB` SIMD128 WASM + `1.85 MiB` `.ls2d`) |
+| **All-in-one WASM payload** | **`1.70 MiB`** (`pyoko.wasm` incl. `1.57 MiB` GGUF) | `1.96 MiB` (`35.3 KiB` SIMD128 WASM + `1.93 MiB` `.ls2d`) |
 | **Node WASM speed (4 s EN/JA speech)** | `165–190 ms` (`21.6–23.8×` RT, `10 ms` streaming) | **`105–110 ms` offline (`37×` RT)** / `170–294 ms` 20 ms chunks |
-| **Real studio singing (*Cortéz — Feel*, `6.9 s`)** | `53.6%` open; `speech` gate slams mouth shut (`open=0.00`) for **`1.04 s`** mid-sustained note (`4.44–5.48 s`, `"cry"`) | **`70.8%` open**; holds sustained `"cry"` (`3.98–5.04 s` `a`/`D`) cleanly |
+| **Real studio singing (*Cortéz — Feel*, `6.9 s` vocal stem)** | `53.6%` open; `speech` gate slams mouth shut (`open=0.00`) for **`1.04 s`** mid-sustained note (`4.44–5.48 s`, `"cry"`) | **`70.8%` open** (`61.4%` vocal / `0.0%` intro on full polyphonic mix); holds sustained `"cry"` (`3.98–5.04 s` `a`/`D`) cleanly |
 | **Japanese 5-vowel speech (`ja_demo.wav`)** | `85.7%` open, smooth continuous Live2D/VRM curves (`91.5%` open-vowel agreement with `lipsync-2d`) | `73.0%` open with crisp bilabial/consonant closures for discrete exposure sheets |
 | **Viseme vocabulary & languages** | 5 vowels + bilabial closure + `open`/`form` (ZH/JA/EN); no `f/v` (`G`), `l` (`H`), or 9-shape charts | **9 Rhubarb/Preston Blair + 15 Oculus + 6 anime cards** across **7 languages** (EN/ES/FR/DE/ZH/KO/JA) |
 | **Native integrations & bridges** | **Rust crate (`pyoko`), C ABI (`pyoko-c`), `AudioWorklet` (`pyoko-web`)** | **Blender 4.3–5.2+ GPv3, Krita 5.x, OpenUtau/SynthV/UTAU/VOCALOID scores, 12 exports, OpenToonz CLI, `--denoise`** |
@@ -90,11 +109,30 @@ Pointwise matrices (`pw1`, `pw2`) use symmetric group-64 scales (`< 0.005` max r
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **`FP16`** | `6.50 MiB` | `0.6149` (ref) | `0.7140` (ref) | `0.5280` (ref) | `0.6250` (ref) | `0.9216` (ref) |
 | **`Q8_g64`** | `3.43 MiB` | `0.6161` (`+0.0012`) | `0.7142` (`+0.0002`) | `0.5276` (`-0.0004`) | `0.6265` (`+0.0015`) | `0.9219` (`+0.0003`) |
-| **`Q4_g64` (default)** | **`1.85 MiB`** | **`0.6207` (`+0.0058`)** | **`0.7144` (`+0.0004`)** | **`0.5232` (`-0.0048`)** | **`0.6253` (`+0.0003`)** | **`0.9327` (`+0.0111`)** |
+| **`Q4_g64` (default)** | **`1.85 MiB`** (`1.93 MiB` w/ `VG v4e`) | **`0.6207` (`+0.0058`)** | **`0.7144` (`+0.0004`)** | **`0.5232` (`-0.0048`)** | **`0.6253` (`+0.0003`)** | **`0.9327` (`+0.0111`)** |
 
-## 5. Adaptive Noisy & BGM Dialogue Robustness (`--denoise auto | on | off`)
+## 5. Shipped BGM Gate (`VocalGate v4e`) & Noisy Dialogue Robustness (`--denoise auto | on | off`)
 
-Measured on the unchanged robust Mel frontend and noise-aware Viterbi decoder (`v0.4.0` weights, [eval/bench_noisy_bgm.py](eval/bench_noisy_bgm.py) and [eval/results_noisy_bgm.json](eval/results_noisy_bgm.json)), calibrated on a disjoint 30-speaker `dev` split (`pink_hvac`, OpenAIR `flute`, `tuba`) and evaluated untouched on a disjoint 60-speaker held-out `test` split (`cafe_ambient`, `drums`, `trumpet`, `viola`):
+### Shipped `Q4_g64 + VocalGate v4e` production-pipeline gate (`eval/results_vocalgate_v4e_gate.json`)
+
+`VocalGate v4e` runs whenever `denoise != "off"` (gating activation on `denoise_strength > 0` was empirically disproved: `39–69%` of pure-BGM tracks have `denoise_strength == 0.0`, which exploded `Canon104` FP `2.46% -> 33.66%`, `Hard104` `3.38% -> 41.36%`, and broke `Hikari.wav` breaks `116/116 -> 0/116`):
+
+| Suite / Metric | `v4d` (`e1083ba`, `auto`) | **`v4e` (`auto`, shipped)** | **`v4e` (`on`)** |
+| --- | ---: | ---: | ---: |
+| **Pure BGM FP — `Hard104` / `Canon104` / `Val100` / `Legacy3`** | `3.38%` / `2.46%` / `1.22%` / `0.00%` | **`2.50%` / `3.37%` / `2.01%` / `0.00%`** | `2.40%` / `3.30%` / `1.93%` / `0.00%` |
+| **`TIMIT90` — Clean / `+4 st` R9 Macro-F1** | `0.6331` / `0.5178` | `0.6325` / `0.5176` | `0.6192` / `0.5058` |
+| **`TIMIT90` — `+5 dB` (`silFP`) / `0 dB` (`silFP`)** | `0.5319 (24.9%)` / `0.4559 (24.4%)` | `0.5308 (25.3%)` / `0.4519 (25.7%)` | `0.5198 (20.1%)` / `0.4580 (22.3%)` |
+| **Full songs — `Cortez` / `Rxbyn` (`intro / voc` open)** | `0.0/48.6%` / `0.0/31.5%` | **`0.0/61.4%` / `0.0/45.0%`** | `0.0/58.2%` / `0.0/28.1%` |
+| **Full song — `CHiAKi` (`ch1 / brk / ch2` open)** | `99.3% / 4.0% / 97.8%` | `88.3% / 12.3% / 99.3%` | `88.3% / 12.3% / 99.3%` |
+| **`5.5 s` Re-entry — `Canon104+LEM 0 dB` (`med / p90 / >300 ms`)** | `60 / 454 ms / 12.5%` (`0` miss) | **`40 / 140 ms / 9.7%`** (`1` miss) | `40 / 204 ms / 9.7%` (`1` miss) |
+| **`5.5 s` Re-entry — `Hard104+LEM 0 dB` (`med / p90 / >300 ms`)** | `60 / 120 ms / 8.7%` (`0` miss) | **`40 / 120 ms / 4.8%`** (`0` miss) | `40 / 120 ms / 4.8%` (`0` miss) |
+| **Cold `Hikari.wav` (`intro/v1/brk/v2`) / `inst.wav` FP** | `55/55, 6/151, 116/116, 24/159` / `0.0%` | **`55/55, 5/151, 114/116, 19/159` / `0.0%`** | `55/55, 8/151, 114/116, 30/159` / `0.0%` |
+
+- **Residual `v4e` tradeoffs:** `Canon104` pure-BGM FP nudged `2.46% -> 3.37%` and `Val100` `1.22% -> 2.01%` (offset by `Hard104 3.38% -> 2.50%`, leaving the 208-track `Canon+Hard` mean flat at `2.94%` vs `2.92%`); `CHiAKi` shifted `ch1/brk` from `99.3%/4.0%` to `88.3%/12.3%`; quiet or breathy female singing buried at `+0 dB` polyphonic BGM remains partially closed (`female9 44.0%`, `breathy 41.2%`). Use `--denoise off` on clean unaccompanied tracks to bypass VocalGate completely.
+
+### Adaptive Mel-Wiener frontend ablation (pre-VocalGate baseline)
+
+Measured on the unchanged robust Mel frontend and noise-aware Viterbi decoder without VocalGate (`v0.4.0` weights, [eval/bench_noisy_bgm.py](eval/bench_noisy_bgm.py) and [eval/results_noisy_bgm.json](eval/results_noisy_bgm.json)), calibrated on a disjoint 30-speaker `dev` split (`pink_hvac`, OpenAIR `flute`, `tuba`) and evaluated untouched on a disjoint 60-speaker held-out `test` split (`cafe_ambient`, `drums`, `trumpet`, `viola`):
 
 | Split / Condition | `off` (F1 / Sil-FP) | `auto` (F1 / Sil-FP) | `on` (F1 / Sil-FP) | Notes |
 | --- | ---: | ---: | ---: | --- |
@@ -113,14 +151,14 @@ Measured on the unchanged robust Mel frontend and noise-aware Viterbi decoder (`
 
 | Runtime / Artifact | Payload Size | Latency (ms / 20 ms frame) | Parity Check |
 | --- | ---: | ---: | --- |
-| **Browser SIMD128 WASM (`lipsync2d_simd.wasm` + `Q4_g64` `.ls2d`)** | **`27 KB` (`26.5 KiB`) + `1.85 MiB`** | **`0.38–0.47 ms`** (`42–53×` RT desktop & 3× DPR mobile) | `100.0%` cue match vs Python NumPy `Q4_g64` |
+| **Browser SIMD128 WASM (`lipsync2d_simd.wasm` + `Q4_g64 + VG v4e` `.ls2d`)** | **`36.2 KB` (`35.3 KiB`) + `1.93 MiB`** | **`0.38–0.47 ms`** (`42–53×` RT desktop & 3× DPR mobile) | **`24/24` (`100.0%`)** exact 4-way cue match vs Python/C11/Blender (`max |v15| = 1.10e-5`, `max |vg| = 5.36e-7`) |
 | **`onnx/lipsync_student_offline_fp32.onnx`** | `13.05 MiB` | `0.100 ms` (ORT CPU) | Py↔TS `9.54e-6` r9 / `1.03e-5` v15 / `100.0%` argmax |
 | **`onnx/lipsync_student_streaming_fp32.onnx`** | `13.03 MiB` | `1.579 ms` (ORT CPU) | Py↔TS `9.06e-6` r9 / `100.0%` argmax |
 | **`onnx/lipsync_student_offline_fp16.onnx`** | `6.55 MiB` | `0.107 ms` (ORT CPU) | Py↔TS `4.14e-3` FP16 ULP / `100.0%` argmax |
 | **`onnx/lipsync_student_streaming_fp16.onnx`** | `6.54 MiB` | `1.870 ms` (ORT CPU) | Py↔TS `6.44e-3` FP16 ULP / `100.0%` argmax |
 | **`onnx/lipsync_student_offline_int8.onnx`** | `3.57 MiB` | `0.086 ms` (ORT CPU) | — |
-| **Blender Extension ZIP (`blender-lipsync-2d-v0.5.0.zip`)** | **`1.79 MB` (`1.70 MiB`)** | `~0.14 s` / 10 s audio (Pure NumPy) | Exact `NumpyLipSyncModel` `Q4_g64` |
-| **Krita Docker ZIP (`krita-lipsync-2d-v0.5.0.zip`)** | **`1.80 MB` (`1.72 MiB`, macOS build)** | `~0.05 s` (macOS Accelerate) / `~0.30 s` (portable C11) / 10 s | `100.0%` exact cue match vs NumPy across EN/JA/ES/SING (`34/34`, `35/35`, `39/39`, `15/15`) |
+| **Blender Extension ZIP (`blender-lipsync-2d-v0.5.0.zip`)** | **`1.87 MB` (`1.79 MiB`)** | `~0.14 s` / 10 s audio (Pure NumPy) | **`24/24` (`100.0%`)** exact cue match vs Python `Q4_g64 + VG v4e` |
+| **Krita Docker ZIP (`krita-lipsync-2d-v0.5.0.zip`)** | **`1.91 MB` (`1.82 MiB`, macOS build)** | `~0.05 s` (macOS Accelerate) / `~0.30 s` (portable C11) / 10 s | **`24/24` (`100.0%`)** exact cue match vs Python/Blender/WASM; real macOS Krita 5.3.3 `exit=0` verified |
 
 Frontend and robust denoise parity (`features.py` ↔ `mel.ts`) holds to `3.73e-9` for speech-gated RMS normalization, `3.58e-6` for causal Slaney Log-Mel, and `3.58e-7` for adaptive robust Mel, with `100.0%` hard/soft mask match and exact Viterbi cue match across Python and TypeScript.
 

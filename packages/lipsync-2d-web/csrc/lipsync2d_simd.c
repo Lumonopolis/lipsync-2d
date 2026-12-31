@@ -713,10 +713,12 @@ int32_t ls2d_forward_offline(
     float *y = (float *)sp;       sp += (size_t)T * CHANNELS * sizeof(float);
     float *h = (float *)sp;       sp += (size_t)T * HIDDEN * sizeof(float);
 
-    /* Pad mel right with la*2 zero 10ms frames matching numpy_infer.py */
-    mem_copy(mel_pad, mel, (size_t)T_out * 160 * sizeof(float));
-    if (la > 0) {
-        mem_zero(mel_pad + (size_t)T_out * 160, (size_t)la * 160 * sizeof(float));
+    /* Pad mel right with la*2 zero 10ms frames matching numpy_infer.py (preserve odd trailing frame) */
+    int t_even = 2 * T;
+    int copy_rows = t10 < t_even ? t10 : t_even;
+    mem_copy(mel_pad, mel, (size_t)copy_rows * N_MELS * sizeof(float));
+    if (copy_rows < t_even) {
+        mem_zero(mel_pad + (size_t)copy_rows * N_MELS, (size_t)(t_even - copy_rows) * N_MELS * sizeof(float));
     }
 
     /* Stem: [T, 160] @ [288, 160]^T + b -> LN -> GELU */
@@ -808,9 +810,11 @@ int32_t ls2d_vgate_offline(
     float *y = (float *)sp;       sp += (size_t)T * (size_t)C * sizeof(float);
     float *h = (float *)sp;       sp += (size_t)T * (size_t)H * sizeof(float);
 
-    mem_copy(mel_pad, mel, (size_t)T_out * 160 * sizeof(float));
-    if (la > 0) {
-        mem_zero(mel_pad + (size_t)T_out * 160, (size_t)la * 160 * sizeof(float));
+    int t_even = 2 * T;
+    int copy_rows = t10 < t_even ? t10 : t_even;
+    mem_copy(mel_pad, mel, (size_t)copy_rows * N_MELS * sizeof(float));
+    if (copy_rows < t_even) {
+        mem_zero(mel_pad + (size_t)copy_rows * N_MELS, (size_t)(t_even - copy_rows) * N_MELS * sizeof(float));
     }
 
     gemm_nt_bias_simd(mel_pad, g_vg.stem_wt, g_vg.stem_b, x, T, C, 160);

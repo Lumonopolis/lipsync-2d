@@ -26,11 +26,11 @@ tags:
 
 # lipsync-2d (v0.5.0)
 
-Real-time causal streaming 2D lip-sync and viseme prediction model (`3.41M` parameters, `1.85 MiB` `Q4_g64` `.ls2d` / `6.55 MiB` FP16 ONNX, Apache-2.0) built for both 7-language spoken dialogue and sustained Vocaloid or anime singing. It runs inside a `27 KB` (`26.5 KiB`) browser WebAssembly SIMD128 kernel (`0.38–0.47 ms`/frame), `<2 MB` offline Blender and Krita plugins, Python CLI/NumPy, and ONNX Runtime.
+Real-time causal streaming 2D lip-sync and viseme prediction model (`3.41M` student + `66.7K` `VocalGate v4e` parameters, `1.93 MiB` `Q4_g64` `.ls2d` / `6.55 MiB` FP16 ONNX, Apache-2.0) built for both 7-language spoken dialogue and sustained Vocaloid or anime singing. It runs inside a `36.2 KB` (`35.3 KiB`) browser WebAssembly SIMD128 kernel (`0.38–0.47 ms`/frame), `<2 MB` offline Blender and Krita plugins, Python CLI/NumPy, and ONNX Runtime.
 
 ## Model overview
 
-The network is a 10-block pure causal ConvNeXt-TCN (`channels=288`, `kernel_size=5`, `dilations=(1, 2, 4, 8, 16, 1, 2, 4, 8, 16)`) with a 5.0-second receptive field, `lookahead_frames=2` (`40 ms` bounded lookahead), and zero recurrent or GRU ops.
+The main network is a 10-block pure causal ConvNeXt-TCN (`channels=288`, `kernel_size=5`, `dilations=(1, 2, 4, 8, 16, 1, 2, 4, 8, 16)`) with a 5.0-second receptive field, `lookahead_frames=2` (`40 ms` bounded lookahead), and zero recurrent or GRU ops. Bundled `.npz` and `.ls2d` archives also embed `VocalGate v4e`, a 6-block causal ConvNeXt-TCN (`channels=48`, `dilations=(1, 2, 4, 8, 16, 32)`, `~78 KiB` `Q8_g64`) active whenever `--denoise` is `auto` or `on` to suppress instrumental BGM jaw-flap while preserving singing vocals.
 
 Audio enters at 16 kHz mono, passes through speech-gated RMS normalization (`-18 dBFS` target above a `-46 dBFS` gate, `+20 dB` max cap) and an optional adaptive speech-band HPF (`95–170 Hz`) plus dual-floor Mel-Wiener suppressor (`--denoise auto|on|off`), and is converted into an 80-bin causal Slaney Log-Mel spectrogram (`25 ms` periodic Hann window, `10 ms` hop, 512 FFT, `64–7800 Hz`, fixed scaling `(logMel + 6.0) / 4.0`).
 
@@ -45,19 +45,26 @@ At `50 Hz` (`20 ms` per frame), the model outputs three aligned heads:
 
 - **7-language speech (`27,427` train / `3,481` val / `3,600` test):** LibriSpeech `train-clean-100` / `dev-clean` / `test-clean` (CC-BY-4.0), Google FLEURS across `en, es, fr, de, zh, ko, ja` (CC-BY-4.0), Mozilla Common Voice 19 `ja, fr, de, es, zh-CN` (CC0-1.0), and Zeroth-Korean (CC-BY-4.0). Teacher alignments come from `facebook/wav2vec2-xlsr-53-espeak-cv-ft` with an audited 392-token IPA mapping, energy-VAD midpoint-span CTC blank expansion, `±4.5` semitone pitch warping, gain/noise/SpecAugment perturbations, and 12% synthetic silence and room-noise negatives.
 - **English and Japanese singing (`wik-wav/lem-singing-corpus`, CC-BY-4.0, credit `wik_wav`):** Official UTAU `train` partition held key-disjoint from both the 24-take official `validation` split and a 200-take (`100` EN + `100` JA) key-disjoint test split, mapped directly from ground-truth singing phoneme timestamps (`ph_seq` / `ph_dur`) with sustained vowel-hold augmentation.
-- **Human singing techniques (`VocalSet 1.1`, Zenodo `1442513`, CC-BY-4.0):** 14 training singers (`1,514` clips), 2 validation singers (`255` clips), and 4 strictly unseen test singers (`female8, female9, male10, male11`, `635` clips, `225,069` frames) across straight, vibrato, belt, breathy, vocal fry, trill, and scale techniques.
+- **Human singing techniques (`VocalSet 1.1`, Zenodo `1442513`, CC-BY-4.0):** 14 training singers (`female1–6, male1–8`), 2 validation singers (`female7, male9`), and 4 strictly unseen test singers (`female8, female9, male10, male11`, `635` clips, `225,069` frames) across straight, vibrato, belt, breathy, vocal fry, trill, and scale techniques. Both `LipSyncStudent` and `VocalGate v4e` train only on the 14 training singers; `VocalGate v4e` additionally trains on CC0/CC-BY instrumental BGM and room-impulse pools (`MUSAN`, `FSD50K`, `150` RIRs).
 
 ## Evaluation summary
 
-### 1. Singing benchmarks (`v0.5.0` vs `v0.4.0` and `tsubaki39/pyoko` TonePrism v1)
+### 1. Shipped singing & BGM benchmarks (`Q4_g64 + VocalGate v4e`, `denoise="auto"` / `"on"`)
 
-- **`wik-wav/lem-singing-corpus` official validation (`24` EN+JA takes):**
-  - 9-Rhubarb Macro-F1: **`0.8566`** (`R9→anime6`: `0.8742`) vs `v0.4.0` `0.3152` (`0.3184`, **`+54.1 / +55.6 pts`**), with `98.4%` vowel open recall (`7.3%` predicted silence vs `6.8%` ground truth; `v0.4.0` predicted `40.1%` silence).
-  - Direct 6-class anime vowel Macro-F1 (`v15 → N, a, i, u, e, o`, 3,817 vowel/closure frames): **`0.9216`** on `FP16` (`JA=0.980`, `EN=0.925`, `99.8%` open, `97.8%` closure) and **`0.9327`** on `Q4_g64` (`JA=0.985`, `EN=0.930`, `99.8%` open, `98.1%` closure), vs `pyoko` `0.4962` (`+42.5 pts`) and `v0.4.0` `0.3503`.
+> **Train-split vs zero-shot note:** `lipsync-2d` trained on disjoint partitions of `LEM` and `VocalSet` (14 training singers), whereas `Rhubarb v1.14.0` and `tsubaki39/pyoko` (`TonePrism v1`) are evaluated out-of-the-box zero-shot on both singing sets. Only TIMIT (Section 2) is zero-shot for all three systems.
+
 - **`wik-wav/lem-singing-corpus` key-disjoint test (`200` takes: `100` EN + `100` JA, `39,654` frames):**
-  - 9-Rhubarb Macro-F1 **`0.8482`** (`v0.4.0`: `0.3248`, **`+52.3 pts`**); `R9→anime6` **`0.8921`** (`v0.4.0`: `0.3663`, **`+52.6 pts`**); `96.7%` vowel open recall (`8.6%` predicted silence vs `8.6%` ground truth).
+  - Shipped `Q4+VG v4e` (`auto`): 9-Rhubarb Macro-F1 **`0.8310`**, direct anime-6 **`0.9261`** (`vowel-5 0.9183`), **`95.6%`** open recall (`on`: `R9 0.7257`, `A6 0.8859`, `89.0%` open; raw ungated `FP16`: `R9 0.8490`, `A6 0.9307`, `96.7%` open).
+  - Zero-shot rivals: `pyoko` `A6 0.5416 / V5 0.5147` (`94.6%` open); `Rhubarb v1.14.0` `R9 0.2880 / A6 0.3110` (`93.0%` open).
 - **`VocalSet 1.1` strictly unseen 4 singers (`635` clips, `225,069` frames):**
-  - 9-Rhubarb Macro-F1 **`0.9012`** (`v0.4.0`: `0.2356`, **`+66.6 pts`**); `R9→anime6` **`0.9012`** (`v0.4.0`: `0.2342`, **`+66.7 pts`**); **`99.6%`** vowel open recall (`11.7%` predicted silence vs `12.3%` ground truth).
+  - Clean — shipped `Q4+VG v4e` (`auto`): **`R9 0.8718`**, **`A6 0.8725`** (`vowel-5 0.8826`), **`96.5%`** open (`3.45%` gate false closure; `f8 94.1%`, `f9 97.2%`, `m10 98.1%`, `m11 96.9%`); `on`: `R9 0.8519`, `A6 0.8528`, `95.3%` open; raw ungated `FP16`: `R9 0.8997`, `A6 0.9000`, `99.6%` open.
+  - Zero-shot rivals (Clean): `pyoko` `A6 0.2688 / V5 0.2714` (`29.9%` open); `Rhubarb v1.14.0` `R9 0.1949 / A6 0.1869` (`77.7%` open).
+  - `+0 dB` held-out polyphonic BGM — shipped `Q4+VG v4e` (`auto`): **`R9 0.3924`**, **`A6 0.3897`** (`vowel-5 0.4014`), **`60.8%`** open (`35.4%` gate false closure; `f8 52.3%`, `f9 44.0%`, `m10 73.0%`, `m11 76.1%`); `on`: `R9 0.3749`, `A6 0.3717`, `59.0%` open.
+- **Pure BGM rejection, full songs & `5.5 s` re-entry (`Q4+VG v4e`, `auto` / `on`):**
+  - Pure BGM FP: `Hard104 2.50% / 2.40%`, `Canon104 3.37% / 3.30%`, `Val100 2.01% / 1.93%`, `Legacy3 0.00% / 0.00%`.
+  - Full songs: `Cortez` intro/vocal `0.0% / 61.4%` (`on 0.0% / 58.2%`), `Rxbyn` `0.0% / 45.0%` (`on 0.0% / 28.1%`), `CHiAKi` `ch1/brk/ch2` `88.3% / 12.3% / 99.3%`.
+  - `5.5 s` instrumental-break re-entry (`0 dB`): `Canon104+LEM` `med 40 / p90 140 ms` (`on 40 / 204 ms`), `Hard104+LEM` `med 40 / p90 120 ms`.
+  - Cold `Hikari.wav` (`intro/v1/brk/v2`): `auto 55/55, 5/151, 114/116, 19/159` (`on 55/55, 8/151, 114/116, 30/159`); `inst.wav` `0.0%` FP.
 
 ### 2. Human-annotated TIMIT phonemes (zero-shot, 90 balanced 45M/45F speakers)
 
@@ -90,9 +97,9 @@ Evaluated with `NumpyLipSyncModel` on the matched first-90 unique TIMIT split an
 
 ## Provided weight files
 
-- `lipsync_student_q4.ls2d` (`1.85 MiB`, recommended for Browser Studio and `lipsync-2d-web` `27 KB` SIMD128 WASM)
+- `lipsync_student_q4.ls2d` (`1.93 MiB`, includes `~78 KiB` `VocalGate v4e`; recommended for Browser Studio and `lipsync-2d-web` `36.2 KB` SIMD128 WASM)
 - `lipsync_student_q8.ls2d` (`3.43 MiB`) and `lipsync_student_fp16.ls2d` (`6.50 MiB`)
-- `lipsync_student_q4.npz` (`1.88 MiB`, bundled inside `<2 MB` Blender and Krita plugins) and `lipsync_student_fp16.npz` (`6.52 MiB`)
+- `lipsync_student_q4.npz` (`1.98 MiB`, includes `VocalGate v4e`, bundled inside `<2 MB` Blender and Krita plugins) and `lipsync_student_fp16.npz` (`6.52 MiB`)
 - `onnx/lipsync_student_offline_fp16.onnx` (`6.55 MiB`) & `onnx/lipsync_student_streaming_fp16.onnx` (`6.54 MiB`)
 - `onnx/lipsync_student_offline_int8.onnx` (`3.57 MiB`) & `onnx/lipsync_student_streaming_int8.onnx` (`3.55 MiB`)
 - `onnx/lipsync_student_offline_fp32.onnx` (`13.05 MiB`) & `onnx/lipsync_student_streaming_fp32.onnx` (`13.03 MiB`)
@@ -100,4 +107,4 @@ Evaluated with `NumpyLipSyncModel` on the matched first-90 unique TIMIT split an
 
 ## Limitations and intended use
 
-`lipsync-2d` targets solo and indie 2D animation, Vocaloid and anime MV production, Live2D rigs, Blender Grease Pencil, Krita, After Effects, OpenToonz/Tahoma2D, AviUtl, Spine, Unity, Godot, and client-side browser lip-sync. The 3,600-utterance multilingual test scores use `wav2vec2-xlsr-53-espeak-cv-ft` IPA alignments and are paired with zero-shot human hand-annotated TIMIT, UTAU singing, and VocalSet evaluations. Spoken Japanese (`0.601`) remains lower than Spanish and English, and pitched bowed strings overlapping 250–3600 Hz formants or overlapping multi-speaker recordings still blur cue boundaries.
+`lipsync-2d` targets solo and indie 2D animation, Vocaloid and anime MV production, Live2D rigs, Blender Grease Pencil, Krita, After Effects, OpenToonz/Tahoma2D, AviUtl, Spine, Unity, Godot, and client-side browser lip-sync. The 3,600-utterance multilingual test scores use `wav2vec2-xlsr-53-espeak-cv-ft` IPA alignments and are paired with zero-shot human hand-annotated TIMIT plus disjoint UTAU singing and unseen-singer VocalSet evaluations. Spoken Japanese (`0.601`) remains lower than Spanish and English. With `VocalGate v4e` enabled (`denoise="auto"|"on"`), `Canon104` pure-BGM FP sits at `3.37%` (up from `2.46%` on `v4d`, offset by `Hard104` dropping `3.38% -> 2.50%`), `CHiAKi` `ch1/brk` shifts to `88.3%/12.3%`, and quiet/breathy female singing buried at `+0 dB` polyphonic BGM remains partially gated (`female9 44.0%`, `breathy 41.2%`); use `--denoise off` for clean unaccompanied takes. Pitched bowed strings or organ overlapping 250–3600 Hz formants and overlapping multi-speaker recordings still blur cue boundaries.
