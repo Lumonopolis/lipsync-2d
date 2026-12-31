@@ -2,8 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FRAME_DURATION_SEC,
   LipSyncEngine,
+  OPENNESS3_TO_RHUBARB,
+  OPENNESS4_TO_RHUBARB,
   RHUBARB_SHAPES,
   decodeAnimeCues,
+  decodeOpenness3Cues,
+  decodeOpenness4Cues,
   isScoreFilename,
   mergeCueWithNeighbor,
   moveCueBoundary,
@@ -15,6 +19,9 @@ import {
   type FramePrediction,
   type InferenceBackend,
   type LipSyncCue,
+  type MouthSetMode,
+  type Openness3Level,
+  type Openness4Level,
   type RhubarbShape,
   type StreamingMicHandle,
   type TimelineFps,
@@ -95,12 +102,61 @@ function decodeDirectAnimeAsRhubarbCues(res: AnalysisResult): LipSyncCue<Rhubarb
   }));
 }
 
+function decodeDirectOpennessAsRhubarbCues(
+  res: AnalysisResult,
+  levels: 3 | 4,
+): LipSyncCue<RhubarbShape>[] {
+  const cached = levels === 4 ? res.openness4Cues : res.openness3Cues;
+  const toRhubarb = (val: string): RhubarbShape =>
+    levels === 4
+      ? (OPENNESS4_TO_RHUBARB[val as Openness4Level] ?? "X")
+      : (OPENNESS3_TO_RHUBARB[val as Openness3Level] ?? "X");
+  if (cached && cached.length > 0) {
+    return cached.map((c) => ({
+      start: c.start,
+      end: c.end,
+      value: toRhubarb(c.value),
+      confidence: c.confidence,
+    }));
+  }
+  if (res.frames.length === 0) return cloneCues(res.rhubarbCues);
+  const flat15 = new Float32Array(res.frames.length * 15);
+  const flatCurves = new Float32Array(res.frames.length * 3);
+  for (let i = 0; i < res.frames.length; i++) {
+    const f = res.frames[i]!;
+    flat15.set(f.viseme15Probs, i * 15);
+    flatCurves[i * 3] = f.mouthCurves.jawOpen;
+    flatCurves[i * 3 + 1] = f.mouthCurves.lipRound;
+    flatCurves[i * 3 + 2] = f.mouthCurves.lipClose;
+  }
+  const oCues =
+    levels === 4
+      ? decodeOpenness4Cues(flat15, {
+          mouthCurves: flatCurves,
+          denoiseStrength: res.denoiseStrength,
+          totalDurationSec: res.duration,
+        })
+      : decodeOpenness3Cues(flat15, {
+          mouthCurves: flatCurves,
+          denoiseStrength: res.denoiseStrength,
+          totalDurationSec: res.duration,
+        });
+  return oCues.map((c) => ({
+    start: c.start,
+    end: c.end,
+    value: toRhubarb(c.value),
+    confidence: c.confidence,
+  }));
+}
+
 function getPresetCues(
   res: AnalysisResult | null,
-  mode: "rhubarb" | "anime",
+  mode: MouthSetMode,
   hasAudio: boolean,
 ): LipSyncCue<RhubarbShape>[] {
   if (!res) return [];
+  if (mode === "openness4") return decodeDirectOpennessAsRhubarbCues(res, 4);
+  if (mode === "openness3") return decodeDirectOpennessAsRhubarbCues(res, 3);
   return mode === "anime" && hasAudio
     ? decodeDirectAnimeAsRhubarbCues(res)
     : cloneCues(res.rhubarbCues);
@@ -179,8 +235,8 @@ export function App() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [denoiseMode, setDenoiseMode] = useState<DenoiseMode>("auto");
-  const [mouthSet, setMouthSet] = useState<"rhubarb" | "anime">("rhubarb");
-  const mouthSetRef = useRef<"rhubarb" | "anime">("rhubarb");
+  const [mouthSet, setMouthSet] = useState<MouthSetMode>("rhubarb");
+  const mouthSetRef = useRef<MouthSetMode>("rhubarb");
 
   // Interactive cue editor state (synchronized refs prevent stale closures during drags/shortcuts)
   const [editedCues, setEditedCues] = useState<LipSyncCue<RhubarbShape>[]>([]);
@@ -508,7 +564,7 @@ export function App() {
         analysisRef.current = res;
         setAnalysis(res);
         setRevision((n) => n + 1);
-        const scoreCues = cloneCues(tl.rhubarbCues);
+        const scoreCues = getPresetCues(res, mouthSetRef.current, false);
         setCueState(scoreCues, [], [], scoreCues);
         setSelectedCueIdx(null);
         setLockedShape(null);
@@ -572,13 +628,13 @@ export function App() {
   );
 
   const handleMouthSetChange = useCallback(
-    (next: "rhubarb" | "anime") => {
+    (next: MouthSetMode) => {
       if (mouthSetRef.current === next) return;
       mouthSetRef.current = next;
       setMouthSet(next);
       const curAnalysis = analysisRef.current;
-      if (curAnalysis && !isEditedRef.current && audioBufferRef.current) {
-        const nextCues = getPresetCues(curAnalysis, next, true);
+      if (curAnalysis && !isEditedRef.current) {
+        const nextCues = getPresetCues(curAnalysis, next, Boolean(audioBufferRef.current));
         setCueState(nextCues, [], [], nextCues);
         setSelectedCueIdx(null);
       }
@@ -1022,7 +1078,7 @@ export function App() {
         loadScoreFileText(text, name, track),
       setStyle: (style: VectorStyle) => setVectorStyle(style),
       setFps: (next: TimelineFps) => setFps(next),
-      setMouthSet: (next: "rhubarb" | "anime") => handleMouthSetChange(next),
+      setMouthSet: (next: MouthSetMode) => handleMouthSetChange(next),
       setDenoise: async (mode: DenoiseMode) => handleDenoiseChange(mode),
       setTime: (sec: number) => {
         currentTimeRef.current = sec;
@@ -1246,13 +1302,19 @@ export function App() {
             {(["editorial", "indie", "custom"] as const).map((style,i) => <button key={style} className="box" data-style={style}
               aria-pressed={vectorStyle === style} onClick={() => setVectorStyle(style)}><i/>{["Otto","Mira","Yours"][i]}</button>)}
           </div>
-          <div className="hdr"><span className="lg">Mouth</span>
+          <div className="hdr mouth-row"><span className="lg">Mouth</span>
             <button className="box" data-mouth-set="rhubarb" aria-pressed={mouthSet === "rhubarb"}
               title="9 standard mouth shapes (X, A–H)"
-              onClick={() => handleMouthSetChange("rhubarb")}><i/>9-Shape (A–H)</button>
+              onClick={() => handleMouthSetChange("rhubarb")}><i/>9-Shape</button>
             <button className="box kana-opt" data-mouth-set="anime" aria-pressed={mouthSet === "anime"}
               title="Anime 5-vowel mouth preset (ん, あ, い, う, え, お)"
               onClick={() => handleMouthSetChange("anime")}><i/><span>あいうえお</span></button>
+            <button className="box kana-opt" data-mouth-set="openness4" aria-pressed={mouthSet === "openness4"}
+              title="4-level Japanese 口パク openness preset (閉, 小, 中, 大)"
+              onClick={() => handleMouthSetChange("openness4")}><i/><span>口パク4</span></button>
+            <button className="box kana-opt" data-mouth-set="openness3" aria-pressed={mouthSet === "openness3"}
+              title="3-level Japanese 口パク openness preset (閉, 半開, 開)"
+              onClick={() => handleMouthSetChange("openness3")}><i/><span>口パク3</span></button>
           </div>
           <div className="hdr"><span className="lg">FPS</span>
             {([12,24,30] as const).map(f => <button key={f} className="box" data-fps={f}

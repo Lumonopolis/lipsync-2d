@@ -6,7 +6,18 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .visemes import ANIME_VOWEL_KANA, ANIME_VOWELS, RHUBARB_SHAPES, viseme15_probs_to_anime6
+from .visemes import (
+    ANIME_VOWEL_KANA,
+    ANIME_VOWELS,
+    OPENNESS3_KANA,
+    OPENNESS3_LEVELS,
+    OPENNESS4_KANA,
+    OPENNESS4_LEVELS,
+    RHUBARB_SHAPES,
+    viseme15_probs_to_anime6,
+    viseme15_probs_to_openness3,
+    viseme15_probs_to_openness4,
+)
 
 DEFAULT_SWITCH_PENALTY: float = 0.8
 _RHUBARB_B_IDX: int = 2
@@ -413,6 +424,53 @@ def decode_anime_cues(
     labels = tuple(ANIME_VOWEL_KANA[v] for v in ANIME_VOWELS) if kana else ANIME_VOWELS
     return decode_cues(
         p6,
+        labels=labels,
+        frame_dt=frame_dt,
+        silence_idx=0,
+        switch_penalty=switch_penalty,
+        min_duration_ms=min_duration_ms,
+        plosive_min_duration_ms=20.0,
+        plosive_indices=(0,),
+        sil_enter_prob=sil_enter_prob,
+        sil_exit_prob=sil_exit_prob,
+        audio_rms_db=audio_rms_db,
+        rms_silence_db=rms_silence_db,
+        hard_non_speech=hard_non_speech,
+        vocal_gate_closed=vocal_gate_closed,
+        denoise_strength=denoise_strength,
+        total_duration=total_duration,
+    )
+
+
+def decode_openness_cues(
+    viseme15_probs: np.ndarray,
+    *,
+    mouth_curves: np.ndarray | None = None,
+    levels: int = 4,
+    kana: bool = False,
+    frame_dt: float = 0.02,
+    switch_penalty: float = DEFAULT_SWITCH_PENALTY,
+    min_duration_ms: float = 40.0,
+    sil_enter_prob: float = 0.65,
+    sil_exit_prob: float = 0.45,
+    audio_rms_db: np.ndarray | None = None,
+    rms_silence_db: float = -52.0,
+    hard_non_speech: np.ndarray | None = None,
+    vocal_gate_closed: np.ndarray | None = None,
+    denoise_strength: float = 0.0,
+    total_duration: float | None = None,
+) -> list[MouthCue]:
+    """Decode Japanese 口パク openness cues (4-level 閉/小/中/大 or 3-level 閉/半開/開)."""
+    if levels == 4:
+        probs = viseme15_probs_to_openness4(viseme15_probs, mouth_curves=mouth_curves)
+        labels = tuple(OPENNESS4_KANA[v] for v in OPENNESS4_LEVELS) if kana else OPENNESS4_LEVELS
+    elif levels == 3:
+        probs = viseme15_probs_to_openness3(viseme15_probs, mouth_curves=mouth_curves)
+        labels = tuple(OPENNESS3_KANA[v] for v in OPENNESS3_LEVELS) if kana else OPENNESS3_LEVELS
+    else:
+        raise ValueError(f"Unsupported openness levels={levels}; expected 3 or 4")
+    return decode_cues(
+        probs,
         labels=labels,
         frame_dt=frame_dt,
         silence_idx=0,

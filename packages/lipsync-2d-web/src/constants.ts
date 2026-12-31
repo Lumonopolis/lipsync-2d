@@ -68,6 +68,66 @@ export const RHUBARB_TO_ANIME_VOWEL: Record<RhubarbShape, AnimeVowel> = {
   H: "i",
 };
 
+export const OPENNESS4_LEVELS = ["closed", "small", "mid", "open"] as const;
+
+export type Openness4Level = (typeof OPENNESS4_LEVELS)[number];
+
+export const OPENNESS4_KANA: Record<Openness4Level, string> = {
+  closed: "閉",
+  small: "小",
+  mid: "中",
+  open: "大",
+};
+
+export const OPENNESS4_TO_RHUBARB: Record<Openness4Level, RhubarbShape> = {
+  closed: "X",
+  small: "B",
+  mid: "C",
+  open: "D",
+};
+
+export const RHUBARB_TO_OPENNESS4: Record<RhubarbShape, Openness4Level> = {
+  X: "closed",
+  A: "closed",
+  B: "small",
+  F: "small",
+  G: "small",
+  H: "small",
+  C: "mid",
+  E: "mid",
+  D: "open",
+};
+
+export const OPENNESS3_LEVELS = ["closed", "half", "open"] as const;
+
+export type Openness3Level = (typeof OPENNESS3_LEVELS)[number];
+
+export const OPENNESS3_KANA: Record<Openness3Level, string> = {
+  closed: "閉",
+  half: "半開",
+  open: "開",
+};
+
+export const OPENNESS3_TO_RHUBARB: Record<Openness3Level, RhubarbShape> = {
+  closed: "X",
+  half: "C",
+  open: "D",
+};
+
+export const RHUBARB_TO_OPENNESS3: Record<RhubarbShape, Openness3Level> = {
+  X: "closed",
+  A: "closed",
+  B: "half",
+  C: "half",
+  F: "half",
+  G: "half",
+  H: "half",
+  D: "open",
+  E: "open",
+};
+
+export type MouthSetMode = "rhubarb" | "anime" | "openness4" | "openness3";
+
 export const MOUTH_CURVE_NAMES = ["jawOpen", "lipRound", "lipClose"] as const;
 
 export type MouthCurveName = (typeof MOUTH_CURVE_NAMES)[number];
@@ -104,7 +164,7 @@ export interface RhubarbJsonOutput {
   mouthCues: Array<{
     start: number;
     end: number;
-    value: RhubarbShape;
+    value: string;
   }>;
 }
 

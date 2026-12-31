@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -14,10 +16,15 @@ from .core_bridge import (
     AnalysisResult,
     MouthCue,
     OCULUS_VISEMES,
+    OPENNESS3_LEVELS,
+    OPENNESS4_LEVELS,
     RHUBARB_SHAPES,
     RHUBARB_TO_ANIME_VOWEL,
+    RHUBARB_TO_OPENNESS3,
+    RHUBARB_TO_OPENNESS4,
     analyze_audio_np,
     decode_anime_cues,
+    decode_openness_cues,
     get_model,
     is_score_file,
     load_score_file,
@@ -26,7 +33,121 @@ from .core_bridge import (
 
 SAMPLE_RATE = 16000
 SHAPE_TO_IDX: dict[str, int] = {s: i for i, s in enumerate(RHUBARB_SHAPES)}
+ANIME_TO_IDX: dict[str, int] = {s: i for i, s in enumerate(ANIME_VOWELS)}
+OPENNESS4_TO_IDX: dict[str, int] = {s: i for i, s in enumerate(OPENNESS4_LEVELS)}
+OPENNESS3_TO_IDX: dict[str, int] = {s: i for i, s in enumerate(OPENNESS3_LEVELS)}
 DEFAULT_SHAPE_FRAMES: dict[str, int] = {s: i + 1 for i, s in enumerate(RHUBARB_SHAPES)}
+DEFAULT_ANIME_FRAMES: dict[str, int] = {s: i + 1 for i, s in enumerate(ANIME_VOWELS)}
+DEFAULT_OPENNESS4_FRAMES: dict[str, int] = {s: i + 1 for i, s in enumerate(OPENNESS4_LEVELS)}
+DEFAULT_OPENNESS3_FRAMES: dict[str, int] = {s: i + 1 for i, s in enumerate(OPENNESS3_LEVELS)}
+
+_OPENNESS_PREFIXES: tuple[str, ...] = (
+    "viseme_", "viseme-", "viseme ",
+    "mouth_", "mouth-", "mouth ",
+    "lip_", "lips_",
+    "口パク_", "口パク-", "口パク ",
+    "口_", "口-", "口 ",
+    "くち_", "くち-", "くち ",
+)
+_OPENNESS_ALIASES: dict[str, str] = {
+    "閉": "closed", "閉じ": "closed", "閉じ口": "closed", "閉口": "closed", "口閉": "closed",
+    "とじ": "closed", "とじ口": "closed", "無": "closed", "closed": "closed", "close": "closed",
+    "rest": "closed", "sil": "closed", "idle": "closed", "ん": "closed",
+    "小": "small", "小口": "small", "微開": "small", "少し開": "small", "少し開き": "small",
+    "ほぼ閉": "small", "ほぼ閉じ": "small", "small": "small", "tiny": "small", "narrow": "small",
+    "中": "mid", "中口": "mid", "半開": "mid", "半開き": "mid", "はんかい": "mid",
+    "普通": "mid", "ほぼ開": "mid", "ほぼ開き": "mid", "mid": "mid", "medium": "mid",
+    "half": "mid", "half_open": "mid", "half-open": "mid",
+    "大": "open", "大口": "open", "開": "open", "開き": "open", "開き口": "open",
+    "全開": "open", "open": "open", "wide": "open", "large": "open", "big": "open",
+}
+
+
+def _clean_shape_key_name(raw_name: str) -> str:
+    s = unicodedata.normalize("NFKC", str(raw_name)).strip()
+    s = s.lstrip("*!#_-・").strip().lower()
+    for prefix in _OPENNESS_PREFIXES:
+        if s.startswith(prefix):
+            s = s[len(prefix) :].strip()
+            break
+    m = re.match(r"^\d+[_\-\s\.]+(.+)$", s)
+    if m and not m.group(1).isdigit():
+        s = m.group(1).strip()
+    return s
+
+
+def _match_openness_shape_keys(blocks: Any) -> tuple[str | None, dict[str, Any]]:
+    """Detect 4-level (閉/小/中/大) or 3-level (閉/半開/開) Japanese 口パク shape keys."""
+    found: dict[str, Any] = {}
+    has_non_generic = False
+    generic_only = {"closed", "close", "rest", "sil", "idle", "ん"}
+    for kb in blocks:
+        cleaned = _clean_shape_key_name(kb.name)
+        lvl = _OPENNESS_ALIASES.get(cleaned)
+        matched_tok = cleaned
+        if lvl is None:
+            m_par = re.search(r"\(([^()]+)\)$", cleaned)
+            if m_par:
+                inner = m_par.group(1).strip()
+                lvl = _OPENNESS_ALIASES.get(inner)
+                matched_tok = inner
+        if lvl and lvl not in found:
+            found[lvl] = kb
+            if matched_tok not in generic_only:
+                has_non_generic = True
+    if len(found) < 2 or not has_non_generic:
+        return None, {}
+    if "small" in found:
+        return "openness4", found
+    out3: dict[str, Any] = {}
+    if "closed" in found:
+        out3["closed"] = found["closed"]
+    if "mid" in found:
+        out3["half"] = found["mid"]
+    if "open" in found:
+        out3["open"] = found["open"]
+    if len(out3) >= 2:
+        return "openness3", out3
+    return None, {}
+
+
+def _resolve_cues_for_mouth_set(result: AnalysisResult, mouth_set: str) -> list[MouthCue]:
+    mode = (mouth_set or "rhubarb").lower()
+    if mode == "anime":
+        if result.anime_cues is not None:
+            return list(result.anime_cues)
+        if result.viseme15_probs.shape[0] > 0:
+            return decode_anime_cues(
+                result.viseme15_probs,
+                denoise_strength=result.denoise_strength,
+                total_duration=result.duration,
+            )
+        return [MouthCue(c.start, c.end, RHUBARB_TO_ANIME_VOWEL.get(c.value, "N")) for c in result.cues]
+    if mode == "openness4":
+        if result.openness4_cues is not None:
+            return list(result.openness4_cues)
+        if result.viseme15_probs.shape[0] > 0:
+            return decode_openness_cues(
+                result.viseme15_probs,
+                mouth_curves=result.mouth_curves if result.mouth_curves.shape[0] > 0 else None,
+                levels=4,
+                denoise_strength=result.denoise_strength,
+                total_duration=result.duration,
+            )
+        return [MouthCue(c.start, c.end, RHUBARB_TO_OPENNESS4.get(c.value, "closed")) for c in result.cues]
+    if mode == "openness3":
+        if result.openness3_cues is not None:
+            return list(result.openness3_cues)
+        if result.viseme15_probs.shape[0] > 0:
+            return decode_openness_cues(
+                result.viseme15_probs,
+                mouth_curves=result.mouth_curves if result.mouth_curves.shape[0] > 0 else None,
+                levels=3,
+                denoise_strength=result.denoise_strength,
+                total_duration=result.duration,
+            )
+        return [MouthCue(c.start, c.end, RHUBARB_TO_OPENNESS3.get(c.value, "closed")) for c in result.cues]
+    return list(result.cues)
 
 
 def get_scene_fps(scene: Any) -> float:
@@ -245,12 +366,21 @@ def bake_grease_pencil(
     shape_frames: dict[str, int] | None = None,
     layer_filter: str = "",
     modifier_name: str = "LipSync",
+    mouth_set: str = "rhubarb",
 ) -> int:
     """Bake stepped Time Offset (FIX mode) keyframes onto a GPv3 or GPv2 object."""
     if obj.type not in ("GREASEPENCIL", "GPENCIL"):
         raise ValueError(f"Object {obj.name!r} is {obj.type}, expected Grease Pencil.")
 
-    mapping = dict(DEFAULT_SHAPE_FRAMES)
+    mode = (mouth_set or "rhubarb").lower()
+    if mode == "openness4":
+        mapping = dict(DEFAULT_OPENNESS4_FRAMES)
+    elif mode == "openness3":
+        mapping = dict(DEFAULT_OPENNESS3_FRAMES)
+    elif mode == "anime":
+        mapping = dict(DEFAULT_ANIME_FRAMES)
+    else:
+        mapping = dict(DEFAULT_SHAPE_FRAMES)
     if shape_frames:
         mapping.update(shape_frames)
 
@@ -269,7 +399,7 @@ def bake_grease_pencil(
     elif hasattr(mod, "layer_filter"):
         mod.layer_filter = clean_layer
 
-    keys = _dedupe_frame_cues(result, fps, start_frame)
+    keys = _dedupe_cues(_resolve_cues_for_mouth_set(result, mode), fps, start_frame)
     if not keys:
         return 0
 
@@ -294,12 +424,23 @@ def bake_property_or_bone(
     start_frame: int,
     pose_bone: Any | None = None,
     include_curves: bool = False,
+    mouth_set: str = "rhubarb",
 ) -> int:
-    """Bake stepped rhubarb_viseme (0..8) and optional continuous mouth curves onto an object or pose bone."""
+    """Bake stepped viseme index and optional continuous mouth curves onto an object or pose bone."""
     target = pose_bone if pose_bone is not None else obj
     prefix = f'pose.bones["{_rna_escape(pose_bone.name)}"]' if pose_bone is not None else ""
 
-    keys = _dedupe_frame_cues(result, fps, start_frame)
+    mode = (mouth_set or "rhubarb").lower()
+    idx_map = (
+        OPENNESS4_TO_IDX
+        if mode == "openness4"
+        else OPENNESS3_TO_IDX
+        if mode == "openness3"
+        else ANIME_TO_IDX
+        if mode == "anime"
+        else SHAPE_TO_IDX
+    )
+    keys = _dedupe_cues(_resolve_cues_for_mouth_set(result, mode), fps, start_frame)
     if not keys:
         return 0
 
@@ -314,7 +455,7 @@ def bake_property_or_bone(
     if "rhubarb_viseme" not in target:
         target["rhubarb_viseme"] = 0
     for frame, shape in keys:
-        target["rhubarb_viseme"] = int(SHAPE_TO_IDX.get(shape, 0))
+        target["rhubarb_viseme"] = int(idx_map.get(shape, 0))
         target.keyframe_insert(data_path='["rhubarb_viseme"]', frame=frame)
     _set_fcurve_interpolation(obj, {vis_path}, "CONSTANT", start_frame, end_frame)
 
@@ -352,9 +493,11 @@ def bake_shape_keys(
         raise ValueError(f"Object {obj.name!r} has no Shape Keys.")
     blocks = shape_keys.key_blocks
 
-    # Match viseme_X..H / mouth_X..H first, then anime 5-vowel (viseme_a..o / mouth_a..o / あ..お)
+    # Match viseme_X..H / mouth_X..H, then anime 5-vowel (あ..お), then Japanese 口パク openness (閉/小/中/大 or 閉/半開/開)
     rhubarb_blocks: dict[str, Any] = {}
     anime_blocks: dict[str, Any] = {}
+    openness_mode: str | None = None
+    openness_blocks: dict[str, Any] = {}
     for prefix in ("viseme_", "mouth_"):
         found = {s: blocks[f"{prefix}{s}"] for s in RHUBARB_SHAPES if f"{prefix}{s}" in blocks}
         if found:
@@ -372,6 +515,8 @@ def bake_shape_keys(
             if len(found_a) >= 2:
                 anime_blocks = found_a
                 break
+    if not rhubarb_blocks and not anime_blocks:
+        openness_mode, openness_blocks = _match_openness_shape_keys(blocks.values())
 
     oculus_blocks = {name: blocks[name] for name in OCULUS_VISEMES if name in blocks} if include_curves else {}
     curve_blocks = (
@@ -380,34 +525,26 @@ def bake_shape_keys(
         else {}
     )
 
-    if not rhubarb_blocks and not anime_blocks and not oculus_blocks and not curve_blocks:
+    if not rhubarb_blocks and not anime_blocks and not openness_blocks and not oculus_blocks and not curve_blocks:
         raise ValueError(
-            "No matching Shape Keys found. Name keys 'viseme_X'..'viseme_H', 'mouth_a'..'mouth_o' (or あ..お), or Oculus 'sil'..'ou'."
+            "No matching Shape Keys found. Name keys 'viseme_X'..'viseme_H', 'mouth_a'..'mouth_o' (or あ..お), '閉/小/中/大' (or '閉/半開/開'), or Oculus 'sil'..'ou'."
         )
 
     keys = _dedupe_frame_cues(result, fps, start_frame)
     anime_keys: list[tuple[int, str]] = []
     if anime_blocks:
-        if result.anime_cues is not None:
-            anime_keys = _dedupe_cues(result.anime_cues, fps, start_frame)
-        elif result.viseme15_probs.shape[0] > 0:
-            direct_cues = decode_anime_cues(
-                result.viseme15_probs,
-                denoise_strength=result.denoise_strength,
-                total_duration=result.duration,
-            )
-            anime_keys = _dedupe_cues(direct_cues, fps, start_frame)
-        elif keys:
-            projected = [MouthCue(c.start, c.end, RHUBARB_TO_ANIME_VOWEL.get(c.value, "N")) for c in result.cues]
-            anime_keys = _dedupe_cues(projected, fps, start_frame)
+        anime_keys = _dedupe_cues(_resolve_cues_for_mouth_set(result, "anime"), fps, start_frame)
+    openness_keys: list[tuple[int, str]] = []
+    if openness_blocks and openness_mode:
+        openness_keys = _dedupe_cues(_resolve_cues_for_mouth_set(result, openness_mode), fps, start_frame)
 
-    active_keys = keys if rhubarb_blocks else anime_keys
+    active_keys = keys if rhubarb_blocks else (anime_keys if anime_blocks else openness_keys)
     end_frame = start_frame + int(round(result.duration * fps))
     max_frame = max(end_frame, active_keys[-1][0] if active_keys else start_frame)
 
     clear_paths = {
         f'key_blocks["{_rna_escape(kb.name)}"].value'
-        for kb in (*rhubarb_blocks.values(), *anime_blocks.values(), *oculus_blocks.values(), *curve_blocks.values())
+        for kb in (*rhubarb_blocks.values(), *anime_blocks.values(), *openness_blocks.values(), *oculus_blocks.values(), *curve_blocks.values())
     }
     _clear_fcurve_range(shape_keys, clear_paths, start_frame, max_frame)
 
@@ -428,6 +565,14 @@ def bake_shape_keys(
         anime_paths = {f'key_blocks["{_rna_escape(kb.name)}"].value' for kb in anime_blocks.values()}
         _set_fcurve_interpolation(shape_keys, anime_paths, "LINEAR" if smooth else "CONSTANT", start_frame, max_frame)
         count = len(anime_keys)
+    elif openness_blocks and openness_keys:
+        for frame, active_level in openness_keys:
+            for level, kb in openness_blocks.items():
+                kb.value = 1.0 if level == active_level else 0.0
+                kb.keyframe_insert(data_path="value", frame=frame)
+        open_paths = {f'key_blocks["{_rna_escape(kb.name)}"].value' for kb in openness_blocks.values()}
+        _set_fcurve_interpolation(shape_keys, open_paths, "LINEAR" if smooth else "CONSTANT", start_frame, max_frame)
+        count = len(openness_keys)
 
     if (oculus_blocks or curve_blocks) and result.mouth_curves.shape[0] > 0:
         n_steps = result.mouth_curves.shape[0]
@@ -462,6 +607,7 @@ def run_bake(
     target_mode: str = "AUTO",
     gp_layer: str = "",
     shape_frames: dict[str, int] | None = None,
+    mouth_set: str = "rhubarb",
     denoise: str = "auto",
     smooth_shapes: bool = False,
     include_curves: bool = False,
@@ -538,6 +684,7 @@ def run_bake(
             start_frame=eff_start,
             shape_frames=shape_frames,
             layer_filter=gp_layer,
+            mouth_set=mouth_set,
         )
     elif resolved_target == "SHAPE_KEYS":
         n_keys = bake_shape_keys(
@@ -557,6 +704,7 @@ def run_bake(
             start_frame=eff_start,
             pose_bone=pose_bone,
             include_curves=include_curves,
+            mouth_set=mouth_set,
         )
     else:
         raise ValueError(f"Unsupported target mode: {resolved_target!r}")

@@ -3,10 +3,16 @@ import {
   ANIME_VOWEL_KANA,
   FRAME_DURATION_SEC,
   OCULUS_VISEMES,
+  OPENNESS3_KANA,
+  OPENNESS3_LEVELS,
+  OPENNESS4_KANA,
+  OPENNESS4_LEVELS,
   RHUBARB_SHAPES,
   type AnimeVowel,
   type LipSyncCue,
   type OculusViseme,
+  type Openness3Level,
+  type Openness4Level,
   type RhubarbShape,
 } from "./constants.js";
 
@@ -509,6 +515,134 @@ export function decodeAnimeCues(
     ? ANIME_VOWELS.map((v: AnimeVowel) => ANIME_VOWEL_KANA[v])
     : ANIME_VOWELS;
   return decodeViterbiCues(p6, labels, {
+    protectedClasses: [0],
+    protectedMinFrames: 1,
+    ...options,
+  });
+}
+
+/**
+ * Project flattened [T * 15] Oculus viseme probabilities (+ optional [T * 3] mouthCurves)
+ * to [T * 4] Japanese 口パク openness probabilities (closed, small, mid, open).
+ */
+export function viseme15ProbsToOpenness4(
+  visemeProbs: Float32Array,
+  mouthCurves?: Float32Array,
+): Float32Array {
+  const numFrames = Math.floor(visemeProbs.length / 15);
+  const out = new Float32Array(numFrames * 4);
+  for (let t = 0; t < numFrames; t++) {
+    const src = t * 15;
+    const dst = t * 4;
+    const cTight =
+      (visemeProbs[src + 2] ?? 0) +
+      (visemeProbs[src + 3] ?? 0) +
+      (visemeProbs[src + 4] ?? 0) +
+      (visemeProbs[src + 5] ?? 0) +
+      (visemeProbs[src + 6] ?? 0) +
+      (visemeProbs[src + 7] ?? 0) +
+      (visemeProbs[src + 8] ?? 0);
+    const pCls = (visemeProbs[src] ?? 0) + (visemeProbs[src + 1] ?? 0);
+    let pSml = (visemeProbs[src + 12] ?? 0) + (visemeProbs[src + 14] ?? 0) + 0.15 * cTight;
+    let pMid = (visemeProbs[src + 11] ?? 0) + (visemeProbs[src + 13] ?? 0) + 0.25 * (visemeProbs[src + 9] ?? 0);
+    let pOpn = visemeProbs[src + 10] ?? 0;
+    if (mouthCurves !== undefined && t * 3 < mouthCurves.length) {
+      const jaw = Math.min(1, Math.max(0, mouthCurves[t * 3] ?? 0));
+      const up = Math.min(1, Math.max(0, (jaw - 0.68) / 0.22)) * 0.35;
+      const dn = Math.min(1, Math.max(0, (0.26 - jaw) / 0.18)) * 0.25;
+      pSml = pSml + pMid * dn;
+      pOpn = pOpn + pMid * up;
+      pMid = pMid * (1 - up - dn);
+    }
+    const denom = Math.max(pCls + pSml + pMid + pOpn, 1e-6);
+    out[dst] = pCls / denom;
+    out[dst + 1] = pSml / denom;
+    out[dst + 2] = pMid / denom;
+    out[dst + 3] = pOpn / denom;
+  }
+  return out;
+}
+
+/**
+ * Project flattened [T * 15] Oculus viseme probabilities (+ optional [T * 3] mouthCurves)
+ * to [T * 3] Japanese 口パク openness probabilities (closed, half, open).
+ */
+export function viseme15ProbsToOpenness3(
+  visemeProbs: Float32Array,
+  mouthCurves?: Float32Array,
+): Float32Array {
+  const numFrames = Math.floor(visemeProbs.length / 15);
+  const out = new Float32Array(numFrames * 3);
+  for (let t = 0; t < numFrames; t++) {
+    const src = t * 15;
+    const dst = t * 3;
+    const cTight =
+      (visemeProbs[src + 2] ?? 0) +
+      (visemeProbs[src + 3] ?? 0) +
+      (visemeProbs[src + 4] ?? 0) +
+      (visemeProbs[src + 5] ?? 0) +
+      (visemeProbs[src + 6] ?? 0) +
+      (visemeProbs[src + 7] ?? 0) +
+      (visemeProbs[src + 8] ?? 0);
+    const pCls = (visemeProbs[src] ?? 0) + (visemeProbs[src + 1] ?? 0);
+    let pHlf =
+      (visemeProbs[src + 12] ?? 0) +
+      (visemeProbs[src + 14] ?? 0) +
+      0.15 * cTight +
+      0.25 * (visemeProbs[src + 9] ?? 0) +
+      0.60 * (visemeProbs[src + 11] ?? 0) +
+      0.35 * (visemeProbs[src + 13] ?? 0);
+    let pOpn =
+      (visemeProbs[src + 10] ?? 0) +
+      0.40 * (visemeProbs[src + 11] ?? 0) +
+      0.65 * (visemeProbs[src + 13] ?? 0);
+    if (mouthCurves !== undefined && t * 3 < mouthCurves.length) {
+      const jaw = Math.min(1, Math.max(0, mouthCurves[t * 3] ?? 0));
+      const up = Math.min(1, Math.max(0, (jaw - 0.65) / 0.25)) * 0.35;
+      const dn = Math.min(1, Math.max(0, (0.28 - jaw) / 0.18)) * 0.25;
+      const newHlf = pHlf * (1 - up) + pOpn * dn;
+      const newOpn = pOpn * (1 - dn) + pHlf * up;
+      pHlf = newHlf;
+      pOpn = newOpn;
+    }
+    const denom = Math.max(pCls + pHlf + pOpn, 1e-6);
+    out[dst] = pCls / denom;
+    out[dst + 1] = pHlf / denom;
+    out[dst + 2] = pOpn / denom;
+  }
+  return out;
+}
+
+/**
+ * Decode 4-level Japanese 口パク openness cues (closed/small/mid/open or 閉/小/中/大).
+ */
+export function decodeOpenness4Cues(
+  visemeProbs: Float32Array,
+  options?: ViterbiDecodeOptions & { mouthCurves?: Float32Array | undefined; kana?: boolean },
+): LipSyncCue<string>[] {
+  const p4 = viseme15ProbsToOpenness4(visemeProbs, options?.mouthCurves);
+  const labels: readonly string[] = options?.kana
+    ? OPENNESS4_LEVELS.map((v: Openness4Level) => OPENNESS4_KANA[v])
+    : OPENNESS4_LEVELS;
+  return decodeViterbiCues(p4, labels, {
+    protectedClasses: [0],
+    protectedMinFrames: 1,
+    ...options,
+  });
+}
+
+/**
+ * Decode 3-level Japanese 口パク openness cues (closed/half/open or 閉/半開/開).
+ */
+export function decodeOpenness3Cues(
+  visemeProbs: Float32Array,
+  options?: ViterbiDecodeOptions & { mouthCurves?: Float32Array | undefined; kana?: boolean },
+): LipSyncCue<string>[] {
+  const p3 = viseme15ProbsToOpenness3(visemeProbs, options?.mouthCurves);
+  const labels: readonly string[] = options?.kana
+    ? OPENNESS3_LEVELS.map((v: Openness3Level) => OPENNESS3_KANA[v])
+    : OPENNESS3_LEVELS;
+  return decodeViterbiCues(p3, labels, {
     protectedClasses: [0],
     protectedMinFrames: 1,
     ...options,

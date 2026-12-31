@@ -25,11 +25,19 @@ const PRESTON_BLAIR_ALIASES: Record<string, RhubarbShape> = {
   idle: "X",
   mbp: "A",
   pp: "A",
-  closed: "A",
+  closed: "X",
+  close: "X",
   etc: "B",
   ih: "B",
+  small: "B",
+  mid: "C",
+  medium: "C",
+  half: "C",
   ai: "D",
   aa: "D",
+  open: "D",
+  wide: "D",
+  large: "D",
   o: "E",
   oh: "E",
   u: "F",
@@ -38,19 +46,56 @@ const PRESTON_BLAIR_ALIASES: Record<string, RhubarbShape> = {
   fv: "G",
   ff: "G",
   l: "H",
+  "閉": "X",
+  "閉じ": "X",
+  "閉じ口": "X",
+  "閉口": "X",
+  "とじ": "X",
+  "ん": "X",
+  "小": "B",
+  "小口": "B",
+  "微開": "B",
+  "中": "C",
+  "中口": "C",
+  "半開": "C",
+  "半開き": "C",
+  "大": "D",
+  "大口": "D",
+  "開": "D",
+  "開き": "D",
+  "全開": "D",
+  "あ": "D",
+  "い": "B",
+  "う": "F",
+  "え": "C",
+  "お": "E",
 };
 
-/** Infer a Rhubarb shape (`X`, `A`..`H`) from a sprite filename (e.g. `mouth_A.png`, `MBP.png`, `0_X.svg`). */
+const OPENNESS_NUM_MAP: Record<string, RhubarbShape> = {
+  "0": "X",
+  "00": "X",
+  "1": "B",
+  "01": "B",
+  "2": "C",
+  "02": "C",
+  "3": "D",
+  "03": "D",
+};
+
+/** Infer a Rhubarb/openness shape (`X`, `A`..`H`) from a sprite filename (e.g. `mouth_A.png`, `閉.png`, `口.0.png`). */
 export function matchShapeFromFilename(filename: string): RhubarbShape | null {
-  const stem = filename.replace(/\.[^/.]+$/, "").trim();
+  const stem = filename.normalize("NFKC").replace(/\.[^/.]+$/, "").trim().replace(/^[*!#_-]+/, "");
   const lower = stem.toLowerCase();
   if (PRESTON_BLAIR_ALIASES[lower]) return PRESTON_BLAIR_ALIASES[lower]!;
+  if (OPENNESS_NUM_MAP[lower]) return OPENNESS_NUM_MAP[lower]!;
+  const dotMatch = /\.([0-3])$/.exec(lower);
+  if (dotMatch && OPENNESS_NUM_MAP[dotMatch[1]!]) return OPENNESS_NUM_MAP[dotMatch[1]!]!;
 
   const upper = stem.toUpperCase();
   if ((RHUBARB_SHAPES as readonly string[]).includes(upper)) return upper as RhubarbShape;
 
-  // Tokenized match: mouth_A, viseme-G, 01_B, shape_rest, etc.
-  const tokens = stem.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+  // Tokenized match: mouth_A, viseme-G, 01_B, shape_rest, 00_閉, 口(大), etc.
+  const tokens = stem.split(/[^a-zA-Z0-9\u3040-\u30ff\u4e00-\u9fff]+/).filter(Boolean);
   for (let i = tokens.length - 1; i >= 0; i--) {
     const tok = tokens[i]!;
     const tLow = tok.toLowerCase();

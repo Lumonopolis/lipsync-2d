@@ -47,8 +47,14 @@ except ImportError:
 
     Krita = None  # type: ignore[assignment]
 
-from .document import MouthSource, apply_cues_to_document, detect_document_audio, find_mouth_sources, is_anime_source
+from .document import MouthSource, apply_cues_to_document, detect_document_audio, find_mouth_sources
 from .engine import analyze_audio_file
+
+_MODE_TAGS: dict[str, str] = {
+    "anime": " [あいうえお]",
+    "openness4": " [口パク 4]",
+    "openness3": " [口パク 3]",
+}
 
 
 class LipSync2DDocker(_KritaDockWidgetBase):
@@ -146,10 +152,10 @@ class LipSync2DDocker(_KritaDockWidgetBase):
         prev_label = self.mouth_combo.currentText()
         self.mouth_combo.clear()
         if not self._sources:
-            self.mouth_combo.addItem("No mouth group (X, A–H)")
+            self.mouth_combo.addItem("No mouth group (X..H / あ..お / 閉..大)")
         else:
             for src in self._sources:
-                self.mouth_combo.addItem(src.label)
+                self.mouth_combo.addItem(f"{src.label}{_MODE_TAGS.get(src.mode, '')}")
             idx = self.mouth_combo.findText(prev_label)
             if idx >= 0:
                 self.mouth_combo.setCurrentIndex(idx)
@@ -175,7 +181,7 @@ class LipSync2DDocker(_KritaDockWidgetBase):
             QMessageBox.warning(
                 self,
                 "LipSync 2D",
-                "Create a group layer with mouth layers named X, A–H (or rest, MBP, etc, E, AI, O, U, FV, L).",
+                "Create a group layer with mouth layers named X..H, あ..お, 閉/小/中/大, 閉/半開/開, or 00..03.",
             )
             return
 
@@ -196,7 +202,7 @@ class LipSync2DDocker(_KritaDockWidgetBase):
 
         try:
             self.generate_btn.setEnabled(False)
-            cues, duration = analyze_audio_file(audio_path, denoise=denoise, anime=is_anime_source(source))
+            cues, duration = analyze_audio_file(audio_path, denoise=denoise, mode=source.mode)
             n_keys = apply_cues_to_document(
                 doc,
                 cues,

@@ -22,6 +22,7 @@ from krita_lipsync_2d.document import (  # type: ignore[import-not-found]
     apply_cues_to_document,
     dedupe_cues_to_frames,
     detect_document_audio,
+    detect_group_mode,
     find_mouth_sources,
     is_anime_source,
     match_group_children,
@@ -32,6 +33,8 @@ from krita_lipsync_2d.engine import (  # type: ignore[import-not-found]
     ANIME_VOWEL_TO_RHUBARB,
     MouthCue,
     NativeLipSyncEngine,
+    OPENNESS3_TO_RHUBARB,
+    OPENNESS4_TO_RHUBARB,
     RHUBARB_SHAPES,
     _load_native_lib,
     analyze_wav_native,
@@ -647,6 +650,223 @@ def test_vocal_gate_npz_ls2d_and_c11_parity(tmp_path: Path) -> None:
                 os.environ.pop("LIPSYNC_2D_NATIVE_LIB", None)
             else:
                 os.environ["LIPSYNC_2D_NATIVE_LIB"] = old_env
+
+
+def test_krita_kuchipaku_openness_detection_tsukuyomi_ymm4_and_c11_parity(tmp_path: Path) -> None:
+    import os
+    from krita_lipsync_2d.engine import analyze_audio_file  # type: ignore[import-not-found]
+
+    doc = _MockKritaDoc(w=8, h=8, fps=24)
+    root = doc.rootNode()
+
+    # 1. Tsukuyomi-chan / PSDTool 4-level group with '*' radio prefixes + expressive distractors
+    tyc_grp = doc.createNode("!口", "grouplayer")
+    root.addChildNode(tyc_grp, None)
+    tyc_layers = {
+        "*閉": bytes([10, 10, 10, 255]),
+        "*小": bytes([60, 120, 60, 255]),
+        "*中": bytes([180, 180, 40, 255]),
+        "*大": bytes([240, 60, 60, 255]),
+        "*ほほえみ": bytes([100, 100, 200, 255]),
+        "*むっ": bytes([200, 100, 200, 255]),
+    }
+    for name, px in tyc_layers.items():
+        n = doc.createNode(name, "paintlayer")
+        tyc_grp.addChildNode(n, None)
+        n.setPixelData(px * 64, 0, 0, 8, 8)
+    assert detect_group_mode(tyc_grp) == "openness4"
+    tyc_map = match_group_children(tyc_grp)
+    assert tyc_map["X"].name() == "*閉"
+    assert tyc_map["B"].name() == "*小"
+    assert tyc_map["C"].name() == "*中"
+    assert tyc_map["D"].name() == "*大"
+
+    # 2. Parenthesized Japanese PSDTool names: 通常（閉）..通常（大）
+    par_grp = doc.createNode("口（笑顔）", "grouplayer")
+    root.addChildNode(par_grp, None)
+    for nm in ("01_通常（閉）", "02_通常（小）", "03_通常（中）", "04_通常（大）"):
+        par_grp.addChildNode(doc.createNode(nm, "paintlayer"), None)
+    assert detect_group_mode(par_grp) == "openness4"
+
+    # 3. 3-level classic Japanese anime timesheet (閉 / 半開 / 開)
+    ani3_grp = doc.createNode("口パク3枚", "grouplayer")
+    root.addChildNode(ani3_grp, None)
+    for nm in ("閉", "半開", "開"):
+        ani3_grp.addChildNode(doc.createNode(nm, "paintlayer"), None)
+    assert detect_group_mode(ani3_grp) == "openness3"
+    m3 = match_group_children(ani3_grp)
+    assert m3["X"].name() == "閉" and m3["C"].name() == "半開" and m3["D"].name() == "開"
+
+    # 4. YMM4 dot-indexed + bare-stem open convention inside a mouth group (通常.0, 通常.1, 通常.2, 通常)
+    ymm4_grp = doc.createNode("口", "grouplayer")
+    root.addChildNode(ymm4_grp, None)
+    for nm in ("通常.0.png", "通常.1.png", "通常.2.png", "通常.png"):
+        ymm4_grp.addChildNode(doc.createNode(nm, "paintlayer"), None)
+    assert detect_group_mode(ymm4_grp) == "openness4"
+    my4 = match_group_children(ymm4_grp)
+    assert my4["X"].name() == "通常.0.png" and my4["B"].name() == "通常.1.png" and my4["C"].name() == "通常.2.png" and my4["D"].name() == "通常.png"
+
+    # 5. Full-width numeric layers inside mouth group vs unrelated numbered Background group (must NOT false-trigger!)
+    num_mouth = doc.createNode("mouth", "grouplayer")
+    root.addChildNode(num_mouth, None)
+    for nm in ("００", "０１", "０２"):
+        num_mouth.addChildNode(doc.createNode(nm, "paintlayer"), None)
+    assert detect_group_mode(num_mouth) == "openness3"
+
+    bg_grp = doc.createNode("Background", "grouplayer")
+    root.addChildNode(bg_grp, None)
+    for nm in ("00", "01", "02", "03"):
+        bg_grp.addChildNode(doc.createNode(nm, "paintlayer"), None)
+    assert match_group_children(bg_grp) == {}
+
+    sources = find_mouth_sources(doc)
+    modes_by_label = {s.label: s.mode for s in sources}
+    assert modes_by_label["!口"] == "openness4"
+    assert modes_by_label["口（笑顔）"] == "openness4"
+    assert modes_by_label["口パク3枚"] == "openness3"
+    assert modes_by_label["口"] == "openness4"
+    assert modes_by_label["mouth"] == "openness3"
+    assert "Background" not in modes_by_label
+
+    # 6. C11 bit-exact openness4 & openness3 parity vs Python NumPy on real Japanese demo WAV
+    sample_wav = REPO_ROOT / "web" / "public" / "samples" / "ja_demo.wav"
+    compiled = compile_krita_native_lib(tmp_path / "native_open")
+    if compiled is not None and sample_wav.exists():
+        torch.manual_seed(19)
+        st = LipSyncStudent().eval()
+        pt = tmp_path / "st_open.pt"
+        torch.save({"config": st.config.__dict__, "model_state_dict": st.state_dict()}, pt)
+        npz = export_npz_weights(pt, tmp_path / "st_open.npz", dtype="float32")
+        old_env = os.environ.get("LIPSYNC_2D_NATIVE_LIB")
+        os.environ["LIPSYNC_2D_NATIVE_LIB"] = str(compiled)
+        try:
+            lib = _load_native_lib()
+            assert lib is not None
+            eng = NativeLipSyncEngine(lib, npz)
+            np_model = NumpyLipSyncModel.from_npz(npz)
+            res_np = analyze_wav_np(np_model, sample_wav, denoise="auto")
+            assert res_np.openness4_cues is not None and res_np.openness3_cues is not None
+
+            c4_c11, _ = analyze_wav_native(eng, sample_wav, denoise="auto", mode="openness4")
+            c3_c11, _ = analyze_wav_native(eng, sample_wav, denoise="auto", mode="openness3")
+            assert [(c.start, c.end, c.value) for c in c4_c11] == [
+                (c.start, c.end, OPENNESS4_TO_RHUBARB[c.value]) for c in res_np.openness4_cues
+            ]
+            assert [(c.start, c.end, c.value) for c in c3_c11] == [
+                (c.start, c.end, OPENNESS3_TO_RHUBARB[c.value]) for c in res_np.openness3_cues
+            ]
+
+            tyc_src = next(s for s in sources if s.label == "!口")
+            n_k = apply_cues_to_document(doc, c4_c11, tyc_src, duration_s=res_np.duration)
+            assert n_k >= 1
+            eng.close()
+        finally:
+            if old_env is None:
+                os.environ.pop("LIPSYNC_2D_NATIVE_LIB", None)
+            else:
+                os.environ["LIPSYNC_2D_NATIVE_LIB"] = old_env
+
+    # Score input works with openness4 & openness3
+    ust = tmp_path / "kuchi.ust"
+    ust.write_text("[#SETTING]\nTempo=120\n[#0000]\nLength=480\nLyric=ま\n[#0001]\nLength=480\nLyric=き\n[#0002]\nLength=480\nLyric=お\n", encoding="utf-8")
+    sc4, _ = analyze_audio_file(ust, mode="openness4")
+    sc3, _ = analyze_audio_file(ust, mode="openness3")
+    assert set(c.value for c in sc4).issubset({"X", "B", "C", "D"})
+    assert set(c.value for c in sc3).issubset({"X", "C", "D"})
+
+
+def test_blender_kuchipaku_openness_shape_keys_and_gp() -> None:
+    import importlib.util
+    import types
+
+    pkg_name = "_blender_lipsync_openness_pkg"
+    pkg = types.ModuleType(pkg_name)
+    pkg.__path__ = [str(REPO_ROOT / "plugins" / "blender-lipsync-2d")]
+    sys.modules[pkg_name] = pkg
+    spec_cb = importlib.util.spec_from_file_location(f"{pkg_name}.core_bridge", REPO_ROOT / "plugins" / "blender-lipsync-2d" / "core_bridge.py")
+    mod_cb = importlib.util.module_from_spec(spec_cb)
+    sys.modules[f"{pkg_name}.core_bridge"] = mod_cb
+    spec_cb.loader.exec_module(mod_cb)
+    spec_bk = importlib.util.spec_from_file_location(f"{pkg_name}.bake", REPO_ROOT / "plugins" / "blender-lipsync-2d" / "bake.py")
+    bake = importlib.util.module_from_spec(spec_bk)
+    sys.modules[f"{pkg_name}.bake"] = bake
+    spec_bk.loader.exec_module(bake)
+
+    class _KB:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.value = 0.0
+            self.keys: list[tuple[int, float]] = []
+
+        def keyframe_insert(self, data_path: str, frame: int) -> None:
+            self.keys.append((int(frame), float(self.value)))
+
+    v15 = np.full((24, 15), 1e-4, dtype=np.float32)
+    v15[0:4, 0] = 0.95    # sil -> closed
+    v15[4:9, 12] = 0.92   # ih  -> small (4L) / half (3L)
+    v15[9:14, 11] = 0.92  # E   -> mid (4L)   / half (3L)
+    v15[14:19, 10] = 0.92 # aa  -> open (4L)  / open (3L)
+    v15[19:24, 0] = 0.95  # sil -> closed
+    v15 /= v15.sum(axis=-1, keepdims=True)
+    mc = np.zeros((24, 3), dtype=np.float32)
+    mc[4:9, 0] = 0.30
+    mc[9:14, 0] = 0.55
+    mc[14:19, 0] = 0.92
+
+    from lipsync_2d.decode import MouthCue as CoreCue
+    from lipsync_2d.numpy_infer import AnalysisResult
+
+    res = AnalysisResult(
+        cues=[CoreCue(0.0, 0.48, "B")],
+        viseme15_probs=v15,
+        rhubarb9_probs=np.zeros((24, 9), dtype=np.float32),
+        mouth_curves=mc,
+        duration=0.48,
+        denoise_strength=0.0,
+        clip_snr_db=40.0,
+    )
+
+    # 4-level Japanese Shape Keys (閉/小/中/大)
+    kbs4 = {nm: _KB(nm) for nm in ("口_閉", "口_小", "口_中", "口_大")}
+    obj4 = types.SimpleNamespace(
+        name="Tsukuyomi4",
+        type="MESH",
+        data=types.SimpleNamespace(shape_keys=types.SimpleNamespace(key_blocks=kbs4, animation_data=None)),
+    )
+    assert bake.bake_shape_keys(obj4, res, fps=24.0, start_frame=1, include_curves=False) == 5
+    seq4 = [next(nm for nm, kb in kbs4.items() if kb.keys[i][1] == 1.0) for i in range(len(kbs4["口_閉"].keys))]
+    assert seq4 == ["口_閉", "口_小", "口_中", "口_大", "口_閉"]
+
+    # 3-level Japanese Shape Keys (閉/半開/開)
+    kbs3 = {nm: _KB(nm) for nm in ("閉", "半開", "開")}
+    obj3 = types.SimpleNamespace(
+        name="Anime3",
+        type="MESH",
+        data=types.SimpleNamespace(shape_keys=types.SimpleNamespace(key_blocks=kbs3, animation_data=None)),
+    )
+    assert bake.bake_shape_keys(obj3, res, fps=24.0, start_frame=1, include_curves=False) == 4
+    seq3 = [next(nm for nm, kb in kbs3.items() if kb.keys[i][1] == 1.0) for i in range(len(kbs3["閉"].keys))]
+    assert seq3 == ["閉", "半開", "開", "閉"]
+
+    # GPv3 Grease Pencil bake in openness4 mode (frames 1..4)
+    gp_keys: list[tuple[int, int]] = []
+    class _GPMod:
+        name = "LipSync"
+        type = "GREASE_PENCIL_TIME"
+        mode = "NORMAL"
+        tree_node_filter = ""
+        offset = 1
+        def keyframe_insert(self, data_path: str, frame: int) -> None:
+            gp_keys.append((int(frame), int(self.offset)))
+
+    gp_obj = types.SimpleNamespace(
+        name="TsukuyomiGP",
+        type="GREASEPENCIL",
+        modifiers={"LipSync": _GPMod()},
+        animation_data=None,
+    )
+    assert bake.bake_grease_pencil(gp_obj, res, fps=24.0, start_frame=1, mouth_set="openness4") == 5
+    assert [off for _, off in gp_keys] == [1, 2, 3, 4, 1]
 
 
 

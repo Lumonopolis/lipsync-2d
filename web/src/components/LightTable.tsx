@@ -1,11 +1,18 @@
 import { memo, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   ANIME_VOWEL_KANA,
+  OPENNESS3_KANA,
+  OPENNESS4_KANA,
   RHUBARB_DESCRIPTIONS,
   RHUBARB_SHAPES,
   RHUBARB_TO_ANIME_VOWEL,
+  RHUBARB_TO_OPENNESS3,
+  RHUBARB_TO_OPENNESS4,
   type AnimeVowel,
   type MouthCurves,
+  type MouthSetMode,
+  type Openness3Level,
+  type Openness4Level,
   type RhubarbShape,
 } from "lipsync-2d-web";
 import { createDemoSpriteRig, fileToDataUrl, loadImageFromUrl, matchShapeFromFilename, sliceMouthSpriteSheet, type CustomRigConfig } from "../utils/customRig.ts";
@@ -412,6 +419,29 @@ const ANIME_CARD_META: ReadonlyArray<{
   { vowel: "o", kana: ANIME_VOWEL_KANA.o, rhubarb: "E", hint: "o" },
 ];
 
+const OPENNESS4_CARD_META: ReadonlyArray<{
+  level: Openness4Level;
+  kana: string;
+  rhubarb: RhubarbShape;
+  hint: string;
+}> = [
+  { level: "closed", kana: OPENNESS4_KANA.closed, rhubarb: "X", hint: "closed" },
+  { level: "small", kana: OPENNESS4_KANA.small, rhubarb: "B", hint: "small" },
+  { level: "mid", kana: OPENNESS4_KANA.mid, rhubarb: "C", hint: "mid" },
+  { level: "open", kana: OPENNESS4_KANA.open, rhubarb: "D", hint: "open" },
+];
+
+const OPENNESS3_CARD_META: ReadonlyArray<{
+  level: Openness3Level;
+  kana: string;
+  rhubarb: RhubarbShape;
+  hint: string;
+}> = [
+  { level: "closed", kana: OPENNESS3_KANA.closed, rhubarb: "X", hint: "closed" },
+  { level: "half", kana: OPENNESS3_KANA.half, rhubarb: "C", hint: "half" },
+  { level: "open", kana: OPENNESS3_KANA.open, rhubarb: "D", hint: "open" },
+];
+
 const AnimeCardArt = memo(function AnimeCardArt({
   kana,
   rhubarb,
@@ -423,7 +453,7 @@ const AnimeCardArt = memo(function AnimeCardArt({
 }) {
   return <svg viewBox="0 0 82 104" aria-hidden>
     <g fill="#0C1014" stroke="#303B47" strokeWidth=".7"><circle cx="25" cy="7" r="2.6"/><circle cx="57" cy="7" r="2.6"/></g>
-    <text x="7" y="30" className="letter kana">{kana}</text>
+    <text x="7" y="30" className={kana.length > 1 ? "letter kana two-char" : "letter kana"}>{kana}</text>
     <g transform="translate(41 56) scale(1.48)"><Mouth shape={rhubarb} darkCard/></g>
     <text x="41" y="96" textAnchor="middle" className="hint">{hint}</text>
   </svg>;
@@ -435,7 +465,7 @@ export function MouthCards({
   onSelect,
 }: {
   shape: RhubarbShape;
-  mouthSet?: "rhubarb" | "anime";
+  mouthSet?: MouthSetMode;
   onSelect: (s: RhubarbShape) => void;
 }) {
   if (mouthSet === "anime") {
@@ -448,6 +478,42 @@ export function MouthCards({
           data-shape={rhubarb}
           data-anime={vowel}
           aria-pressed={activeVowel === vowel}
+          aria-label={`${kana} (${hint})`}
+          onClick={() => onSelect(rhubarb)}
+        >
+          <AnimeCardArt kana={kana} rhubarb={rhubarb} hint={hint} />
+        </button>
+      ))}
+    </div>;
+  }
+  if (mouthSet === "openness4") {
+    const activeLevel: Openness4Level = RHUBARB_TO_OPENNESS4[shape] ?? "closed";
+    return <div id="chart" className="openness4" role="group" aria-label="4-level Japanese kuchipaku openness chart">
+      {OPENNESS4_CARD_META.map(({ level, kana, rhubarb, hint }) => (
+        <button
+          key={level}
+          type="button"
+          data-shape={rhubarb}
+          data-openness={level}
+          aria-pressed={activeLevel === level}
+          aria-label={`${kana} (${hint})`}
+          onClick={() => onSelect(rhubarb)}
+        >
+          <AnimeCardArt kana={kana} rhubarb={rhubarb} hint={hint} />
+        </button>
+      ))}
+    </div>;
+  }
+  if (mouthSet === "openness3") {
+    const activeLevel: Openness3Level = RHUBARB_TO_OPENNESS3[shape] ?? "closed";
+    return <div id="chart" className="openness3" role="group" aria-label="3-level Japanese kuchipaku openness chart">
+      {OPENNESS3_CARD_META.map(({ level, kana, rhubarb, hint }) => (
+        <button
+          key={level}
+          type="button"
+          data-shape={rhubarb}
+          data-openness={level}
+          aria-pressed={activeLevel === level}
           aria-label={`${kana} (${hint})`}
           onClick={() => onSelect(rhubarb)}
         >

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from typing import Any, Callable
@@ -63,6 +65,7 @@ class MouthSource:
     kind: str  # "group" or "animated"
     node: Any
     matched_shapes: tuple[str, ...]
+    mode: str = "rhubarb"  # "rhubarb" | "anime" | "openness4" | "openness3"
 
 
 def same_node(a: Any, b: Any) -> bool:
@@ -89,15 +92,198 @@ _MOUTH_PREFIXES: tuple[str, ...] = (
     "viseme ",
     "lip_",
     "lips_",
+    "口パク_",
+    "口パク-",
+    "口パク ",
+    "口_",
+    "口-",
+    "口 ",
+    "くち_",
+    "くち-",
+    "くち ",
 )
+
+_MOUTH_GROUP_HINTS: tuple[str, ...] = ("口", "くち", "クチ", "mouth", "lip", "viseme", "kuchipaku")
+
+_OPENNESS_ALIASES: dict[str, str] = {
+    "閉": "closed",
+    "閉じ": "closed",
+    "閉じ口": "closed",
+    "閉口": "closed",
+    "口閉": "closed",
+    "とじ": "closed",
+    "とじ口": "closed",
+    "無": "closed",
+    "closed": "closed",
+    "close": "closed",
+    "rest": "closed",
+    "sil": "closed",
+    "idle": "closed",
+    "ん": "closed",
+    "小": "small",
+    "小口": "small",
+    "微開": "small",
+    "少し開": "small",
+    "少し開き": "small",
+    "少し開く": "small",
+    "ほぼ閉": "small",
+    "ほぼ閉じ": "small",
+    "ちいさい": "small",
+    "small": "small",
+    "tiny": "small",
+    "narrow": "small",
+    "中": "mid",
+    "中口": "mid",
+    "半開": "mid",
+    "半開き": "mid",
+    "はんかい": "mid",
+    "普通": "mid",
+    "ほぼ開": "mid",
+    "ほぼ開き": "mid",
+    "mid": "mid",
+    "medium": "mid",
+    "half": "mid",
+    "half_open": "mid",
+    "half-open": "mid",
+    "大": "open",
+    "大口": "open",
+    "開": "open",
+    "開き": "open",
+    "開き口": "open",
+    "全開": "open",
+    "おおきい": "open",
+    "open": "open",
+    "wide": "open",
+    "large": "open",
+    "big": "open",
+}
+_OPENNESS_GENERIC_ONLY: frozenset[str] = frozenset({"closed", "close", "rest", "sil", "idle", "ん"})
+
+
+def _clean_layer_stem(raw_name: str) -> str:
+    s = unicodedata.normalize("NFKC", str(raw_name)).strip()
+    s = re.sub(r"\.(png|psd|kra|webp|svg)$", "", s, flags=re.IGNORECASE).strip()
+    s = s.lstrip("*!#_-・").strip()
+    return s
 
 
 def _strip_mouth_prefix(raw_name: str) -> str:
-    s = str(raw_name).strip().lower()
+    s = _clean_layer_stem(raw_name).lower()
     for prefix in _MOUTH_PREFIXES:
         if s.startswith(prefix):
-            return s[len(prefix) :].strip()
+            s = s[len(prefix) :].strip()
+            break
+    m = re.match(r"^\d+[_\-\s\.]+(.+)$", s)
+    if m and not m.group(1).isdigit():
+        s = m.group(1).strip()
     return s
+
+
+def _looks_like_mouth_group(group_name: str) -> bool:
+    low = unicodedata.normalize("NFKC", str(group_name)).lower()
+    return any(h in low for h in _MOUTH_GROUP_HINTS)
+
+
+def _match_openness_children(group_node: Any, children: list[Any]) -> tuple[str | None, dict[str, Any]]:
+    """Detect Japanese 口パク 4-level (閉/小/中/大) or 3-level (閉/半開/開) layers (PSDTool / YMM4 / Tsukuyomi-chan)."""
+    non_groups = [c for c in children if not (hasattr(c, "type") and str(c.type()) == "grouplayer")]
+    if len(non_groups) < 2:
+        return None, {}
+
+    by_level: dict[str, Any] = {}
+    has_non_generic = False
+    for child in non_groups:
+        cleaned = _strip_mouth_prefix(child.name())
+        lvl = _OPENNESS_ALIASES.get(cleaned)
+        matched_tok = cleaned
+        if lvl is None:
+            m_par = re.search(r"\(([^()]+)\)$", cleaned)
+            if m_par:
+                inner = m_par.group(1).strip()
+                lvl = _OPENNESS_ALIASES.get(inner)
+                matched_tok = inner
+        if lvl and lvl not in by_level:
+            by_level[lvl] = child
+            if matched_tok not in _OPENNESS_GENERIC_ONLY:
+                has_non_generic = True
+
+    if len(by_level) >= 2 and has_non_generic:
+        if "small" in by_level:
+            rb_map = {
+                "X": "closed", "A": "closed",
+                "B": "small", "F": "small", "G": "small", "H": "small",
+                "C": "mid", "E": "mid",
+                "D": "open",
+            }
+            return "openness4", {r: by_level[v] for r, v in rb_map.items() if v in by_level}
+        rb_map3 = {
+            "X": "closed", "A": "closed",
+            "C": "mid", "B": "mid", "F": "mid", "G": "mid", "H": "mid",
+            "D": "open", "E": "open",
+        }
+        return "openness3", {r: by_level[v] for r, v in rb_map3.items() if v in by_level}
+
+    # YMM4 / PSD numbered openness fallback (00..03, 0..3, 1..3, or stem.0/stem.1/stem.2[/stem.3 | stem])
+    # Restricted to mouth-like groups so unrelated numbered groups (e.g. 'Background/01, 02, 03') never false-trigger.
+    gname = str(group_node.name()) if hasattr(group_node, "name") else ""
+    if not _looks_like_mouth_group(gname):
+        return None, {}
+
+    # 1. YMM4 dot-indexed convention: <stem>.0, <stem>.1, <stem>.2, [<stem>.3 or bare <stem>]
+    dot_groups: dict[str, dict[int, Any]] = {}
+    bare_by_stem: dict[str, Any] = {}
+    for child in non_groups:
+        stem = _clean_layer_stem(child.name()).lower()
+        m_dot = re.match(r"^(.+)\.(\d+)$", stem)
+        if m_dot:
+            base, idx = m_dot.group(1), int(m_dot.group(2))
+            if 0 <= idx <= 4:
+                dot_groups.setdefault(base, {}).setdefault(idx, child)
+        elif stem:
+            bare_by_stem.setdefault(stem, child)
+
+    best_seq: list[Any] = []
+    for base, idx_map in dot_groups.items():
+        if len(idx_map) >= 2:
+            ordered = [idx_map[k] for k in sorted(idx_map.keys())]
+            if base in bare_by_stem and len(ordered) in (2, 3):
+                ordered.append(bare_by_stem[base])
+            if len(ordered) > len(best_seq):
+                best_seq = ordered
+
+    # 2. Pure numeric layer names (00..03, 0..3, 1..4, 1..3)
+    if len(best_seq) < 2:
+        num_map: dict[int, Any] = {}
+        for child in non_groups:
+            stem = _strip_mouth_prefix(child.name())
+            if re.fullmatch(r"\d{1,2}", stem):
+                idx = int(stem)
+                if 0 <= idx <= 4 and idx not in num_map:
+                    num_map[idx] = child
+        if 2 <= len(num_map) <= 4:
+            best_seq = [num_map[k] for k in sorted(num_map.keys())]
+
+    if len(best_seq) >= 4:
+        lvl_map = {"closed": best_seq[0], "small": best_seq[1], "mid": best_seq[2], "open": best_seq[3]}
+        rb_map = {
+            "X": "closed", "A": "closed",
+            "B": "small", "F": "small", "G": "small", "H": "small",
+            "C": "mid", "E": "mid",
+            "D": "open",
+        }
+        return "openness4", {r: lvl_map[v] for r, v in rb_map.items()}
+    if len(best_seq) == 3:
+        lvl_map = {"closed": best_seq[0], "mid": best_seq[1], "open": best_seq[2]}
+        rb_map3 = {
+            "X": "closed", "A": "closed",
+            "C": "mid", "B": "mid", "F": "mid", "G": "mid", "H": "mid",
+            "D": "open", "E": "open",
+        }
+        return "openness3", {r: lvl_map[v] for r, v in rb_map3.items()}
+    if len(best_seq) == 2:
+        lvl_map = {"closed": best_seq[0], "open": best_seq[1]}
+        return "openness3", {"X": lvl_map["closed"], "A": lvl_map["closed"], "D": lvl_map["open"], "E": lvl_map["open"]}
+    return None, {}
 
 
 def normalize_mouth_name(raw_name: str) -> str | None:
@@ -127,18 +313,21 @@ def _is_anime_vowel_group(names: list[str]) -> bool:
 
 def is_anime_source(source: MouthSource) -> bool:
     """Return True when source is an anime 5-vowel mouth group (あ..お/ん or a..o/N)."""
+    if source.mode == "anime":
+        return True
     if source.kind != "group" or source.node is None or not hasattr(source.node, "childNodes"):
         return False
     names = [str(c.name()) for c in source.node.childNodes()]
     return (not _is_preston_blair_group(names)) and _is_anime_vowel_group(names)
 
 
-def match_group_children(group_node: Any) -> dict[str, Any]:
-    """Map Rhubarb shapes ('X','A'..'H') -> child nodes inside a Krita Group Layer.
+def detect_group_mode(group_node: Any) -> str:
+    """Return detected mouth mode ('rhubarb', 'anime', 'openness4', or 'openness3') for a Krita Group Layer."""
+    mode, _ = _match_group_children_with_mode(group_node)
+    return mode
 
-    Supports Rhubarb (X, A-H), Preston Blair (rest, MBP, etc, E, AI, O, U, FV, L),
-    and Japanese/anime 5-vowel mouth groups (あ/い/う/え/お/ん or a/i/u/e/o/N).
-    """
+
+def _match_group_children_with_mode(group_node: Any) -> tuple[str, dict[str, Any]]:
     children = list(group_node.childNodes())
     names = [str(c.name()) for c in children]
     use_pb = _is_preston_blair_group(names)
@@ -161,7 +350,7 @@ def match_group_children(group_node: Any) -> dict[str, Any]:
             if key and key not in anime_by_key:
                 anime_by_key[key] = child
         rhubarb_to_v = {"X": "N", "A": "N", "B": "i", "C": "e", "D": "a", "E": "o", "F": "u", "G": "u", "H": "i"}
-        return {r_shape: anime_by_key[v] for r_shape, v in rhubarb_to_v.items() if v in anime_by_key}
+        return "anime", {r_shape: anime_by_key[v] for r_shape, v in rhubarb_to_v.items() if v in anime_by_key}
 
     pb_map = {
         "rest": "X",
@@ -184,6 +373,24 @@ def match_group_children(group_node: Any) -> dict[str, Any]:
         shape = pb_map.get(raw) if use_pb else normalize_mouth_name(child.name())
         if shape and shape not in matched:
             matched[shape] = child
+    if len(matched) >= 2:
+        return "rhubarb", matched
+
+    open_mode, open_matched = _match_openness_children(group_node, children)
+    if open_mode and open_matched:
+        return open_mode, open_matched
+
+    return "rhubarb", matched
+
+
+def match_group_children(group_node: Any) -> dict[str, Any]:
+    """Map Rhubarb shapes ('X','A'..'H') -> child nodes inside a Krita Group Layer.
+
+    Supports Rhubarb (X, A-H), Preston Blair (rest, MBP, etc, E, AI, O, U, FV, L),
+    Japanese/anime 5-vowel groups (あ/い/う/え/お/ん), and Japanese 口パク openness rigs
+    (4-level 閉/小/中/大, 3-level 閉/半開/開, PSDTool *閉..*大, and YMM4 00..03 / .0..3).
+    """
+    _, matched = _match_group_children_with_mode(group_node)
     return matched
 
 
@@ -203,10 +410,10 @@ def find_mouth_sources(doc: Any) -> list[MouthSource]:
     for node in _iter_nodes_preorder(root):
         ntype = str(node.type()) if hasattr(node, "type") else ""
         if ntype == "grouplayer":
-            mapping = match_group_children(node)
+            mode, mapping = _match_group_children_with_mode(node)
             if len(mapping) >= 2:
                 ordered = tuple(s for s in RHUBARB_SHAPES if s in mapping)
-                sources.append(MouthSource(label=str(node.name()), kind="group", node=node, matched_shapes=ordered))
+                sources.append(MouthSource(label=str(node.name()), kind="group", node=node, matched_shapes=ordered, mode=mode))
         elif ntype == "paintlayer" and hasattr(node, "animated") and node.animated():
             if str(node.name()) == "Mouth (LipSync)":
                 continue

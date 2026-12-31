@@ -17,6 +17,7 @@ from .decode import (
     compute_vocal_gate_closed,
     decode_anime_cues,
     decode_cues,
+    decode_openness_cues,
 )
 from .features import (
     N_MELS,
@@ -43,6 +44,8 @@ class AnalysisResult:
     denoise_strength: float
     clip_snr_db: float
     anime_cues: list[MouthCue] | None = None
+    openness4_cues: list[MouthCue] | None = None
+    openness3_cues: list[MouthCue] | None = None
 
 
 def _softmax(logits: np.ndarray, axis: int = -1) -> np.ndarray:
@@ -886,6 +889,8 @@ def analyze_audio_np(
             denoise_strength=robust.denoise_strength,
             clip_snr_db=robust.clip_snr_db,
             anime_cues=[],
+            openness4_cues=[],
+            openness3_cues=[],
         )
 
     rms_db = compute_frame_energy_db(wav_norm, frame_ms=20)
@@ -932,15 +937,42 @@ def analyze_audio_np(
         denoise_strength=robust.denoise_strength,
         total_duration=dur,
     )
+    curves_aligned = curves[:n_frames]
+    openness4_cues = decode_openness_cues(
+        v15_probs,
+        mouth_curves=curves_aligned,
+        levels=4,
+        switch_penalty=switch_penalty,
+        min_duration_ms=min_duration_ms,
+        audio_rms_db=rms_aligned,
+        hard_non_speech=hard_aligned,
+        vocal_gate_closed=vg_closed,
+        denoise_strength=robust.denoise_strength,
+        total_duration=dur,
+    )
+    openness3_cues = decode_openness_cues(
+        v15_probs,
+        mouth_curves=curves_aligned,
+        levels=3,
+        switch_penalty=switch_penalty,
+        min_duration_ms=min_duration_ms,
+        audio_rms_db=rms_aligned,
+        hard_non_speech=hard_aligned,
+        vocal_gate_closed=vg_closed,
+        denoise_strength=robust.denoise_strength,
+        total_duration=dur,
+    )
     return AnalysisResult(
         cues=cues,
         viseme15_probs=v15_probs,
         rhubarb9_probs=r9_probs,
-        mouth_curves=curves[:n_frames],
+        mouth_curves=curves_aligned,
         duration=dur,
         denoise_strength=robust.denoise_strength,
         clip_snr_db=robust.clip_snr_db,
         anime_cues=anime_cues,
+        openness4_cues=openness4_cues,
+        openness3_cues=openness3_cues,
     )
 
 

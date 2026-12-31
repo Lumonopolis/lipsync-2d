@@ -1,9 +1,14 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import {
   ANIME_VOWEL_KANA,
+  OPENNESS3_KANA,
+  OPENNESS4_KANA,
   RHUBARB_TO_ANIME_VOWEL,
+  RHUBARB_TO_OPENNESS3,
+  RHUBARB_TO_OPENNESS4,
   type AnalysisResult,
   type LipSyncCue,
+  type MouthSetMode,
   type RhubarbShape,
   type TimelineFps,
 } from "lipsync-2d-web";
@@ -12,7 +17,7 @@ interface TimelineProps {
   audio: AudioBuffer | null;
   analysis: AnalysisResult | null;
   cues: LipSyncCue<RhubarbShape>[];
-  mouthSet?: "rhubarb" | "anime";
+  mouthSet?: MouthSetMode;
   fps: TimelineFps;
   page: number;
   frame: number;
@@ -169,7 +174,31 @@ export function Timeline({ audio, analysis, cues, mouthSet = "rhubarb", fps, fra
                   return <g key={i}>
                     {a >= start && <g data-cue={i} color={moving === i ? "var(--carmine)" : undefined} transform={"translate(" + x + " " + (y+h/2) + ")"}>
                       <rect x={-width/2} y={-h/2} width={width} height={h} fill="transparent"/>
-                      <text y={mouthSet === "anime" ? "0.4" : "5.9"} dominantBaseline={mouthSet === "anime" ? "central" : undefined} textAnchor="middle" fill="currentColor" fontFamily={mouthSet === "anime" ? "sans-serif" : "KL"} fontWeight="700" fontSize={Math.min(width, mouthSet === "anime" ? (fps===30 ? 9.5 : 11) : (fps===30 ? 13 : 15))}>{mouthSet === "anime" ? ANIME_VOWEL_KANA[RHUBARB_TO_ANIME_VOWEL[value]] : value}</text>
+                      {(() => {
+                        const isJp = mouthSet !== "rhubarb";
+                        const label =
+                          mouthSet === "anime"
+                            ? ANIME_VOWEL_KANA[RHUBARB_TO_ANIME_VOWEL[value]]
+                            : mouthSet === "openness4"
+                              ? OPENNESS4_KANA[RHUBARB_TO_OPENNESS4[value]]
+                              : mouthSet === "openness3"
+                                ? OPENNESS3_KANA[RHUBARB_TO_OPENNESS3[value]]
+                                : value;
+                        const baseSize = isJp
+                          ? (label.length > 1 ? (fps === 30 ? 7.8 : 8.8) : (fps === 30 ? 9.5 : 11))
+                          : (fps === 30 ? 13 : 15);
+                        return (
+                          <text
+                            y={isJp ? "0.4" : "5.9"}
+                            dominantBaseline={isJp ? "central" : undefined}
+                            textAnchor="middle"
+                            fill="currentColor"
+                            fontFamily={isJp ? "sans-serif" : "KL"}
+                            fontWeight="700"
+                            fontSize={Math.min(width, baseSize)}
+                          >{label}</text>
+                        );
+                      })()}
                       {selected === i && <rect x={-Math.min(width,22)/2} y={-h/2+.6} width={Math.min(width,22)} height={h-1} fill="none" stroke="var(--carmine)" strokeWidth="1.8" transform="rotate(-2)"/>}
                     </g>}
                     {length > 0 && <path d={"M96 " + Math.max(0,y+h) + "l.6 " + length} stroke="currentColor" strokeWidth="1.5"/>}

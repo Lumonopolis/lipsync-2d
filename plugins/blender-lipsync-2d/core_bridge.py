@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .core.decode import MouthCue, decode_anime_cues
+    from .core.decode import MouthCue, decode_anime_cues, decode_openness_cues
     from .core.numpy_infer import (
         AnalysisResult,
         NumpyLipSyncModel,
@@ -17,9 +17,18 @@ try:
         resample_audio_np,
     )
     from .core.scores import is_score_file, load_score_file
-    from .core.visemes import ANIME_VOWELS, OCULUS_VISEMES, RHUBARB_SHAPES, RHUBARB_TO_ANIME_VOWEL
+    from .core.visemes import (
+        ANIME_VOWELS,
+        OCULUS_VISEMES,
+        OPENNESS3_LEVELS,
+        OPENNESS4_LEVELS,
+        RHUBARB_SHAPES,
+        RHUBARB_TO_ANIME_VOWEL,
+        RHUBARB_TO_OPENNESS3,
+        RHUBARB_TO_OPENNESS4,
+    )
 except ImportError:
-    from lipsync_2d.decode import MouthCue, decode_anime_cues
+    from lipsync_2d.decode import MouthCue, decode_anime_cues, decode_openness_cues
     from lipsync_2d.numpy_infer import (
         AnalysisResult,
         NumpyLipSyncModel,
@@ -29,7 +38,16 @@ except ImportError:
         resample_audio_np,
     )
     from lipsync_2d.scores import is_score_file, load_score_file
-    from lipsync_2d.visemes import ANIME_VOWELS, OCULUS_VISEMES, RHUBARB_SHAPES, RHUBARB_TO_ANIME_VOWEL
+    from lipsync_2d.visemes import (
+        ANIME_VOWELS,
+        OCULUS_VISEMES,
+        OPENNESS3_LEVELS,
+        OPENNESS4_LEVELS,
+        RHUBARB_SHAPES,
+        RHUBARB_TO_ANIME_VOWEL,
+        RHUBARB_TO_OPENNESS3,
+        RHUBARB_TO_OPENNESS4,
+    )
 
 _MODEL_CACHE: dict[str, NumpyLipSyncModel] = {}
 
@@ -76,12 +94,17 @@ __all__ = [
     "MouthCue",
     "NumpyLipSyncModel",
     "OCULUS_VISEMES",
+    "OPENNESS3_LEVELS",
+    "OPENNESS4_LEVELS",
     "RHUBARB_SHAPES",
     "RHUBARB_TO_ANIME_VOWEL",
+    "RHUBARB_TO_OPENNESS3",
+    "RHUBARB_TO_OPENNESS4",
     "analyze_audio_np",
     "analyze_wav_np",
     "clear_model_cache",
     "decode_anime_cues",
+    "decode_openness_cues",
     "get_model",
     "is_score_file",
     "load_score_file",

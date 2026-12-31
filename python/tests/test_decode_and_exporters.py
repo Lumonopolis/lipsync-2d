@@ -7,8 +7,9 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from lipsync_2d.decode import MouthCue, compute_vocal_gate_closed, decode_cues
+from lipsync_2d.decode import MouthCue, compute_vocal_gate_closed, decode_cues, decode_openness_cues
 from lipsync_2d.exporters import (
+    cues_to_openness,
     export_after_effects_jsx,
     export_blender_py,
     export_godot_tres,
@@ -20,6 +21,7 @@ from lipsync_2d.exporters import (
     export_spine_json,
     export_unity_anim,
 )
+from lipsync_2d.visemes import viseme15_probs_to_openness3, viseme15_probs_to_openness4
 
 
 def test_decode_cues_hysteresis_and_min_duration() -> None:
@@ -189,5 +191,55 @@ def test_vocal_gate_hysteresis_blip_suppression_and_clean_speech_isolation() -> 
     cues = decode_cues(probs, vocal_gate_closed=closed, denoise_strength=0.0)
     assert [c.value for c in cues] == ["X", "D", "X"]
     assert cues[1].start == 0.28
+
+
+def test_openness_4level_and_3level_decoding_and_exporters() -> None:
+    # 24 frames: sil [0..4], ih [4..9], E [9..14], aa [14..19], PP [19..20], sil [20..24]
+    v15 = np.full((24, 15), 1e-4, dtype=np.float32)
+    v15[0:4, 0] = 0.95    # sil -> closed
+    v15[4:9, 12] = 0.92   # ih  -> small (4L) / half (3L)
+    v15[9:14, 11] = 0.92  # E   -> mid (4L)   / half (3L)
+    v15[14:19, 10] = 0.92 # aa  -> open (4L)  / open (3L)
+    v15[19:20, 1] = 0.92  # PP  -> closed
+    v15[20:24, 0] = 0.95  # sil -> closed
+    v15 /= v15.sum(axis=-1, keepdims=True)
+
+    mc = np.zeros((24, 3), dtype=np.float32)
+    mc[4:9, 0] = 0.30
+    mc[9:14, 0] = 0.55
+    mc[14:19, 0] = 0.92
+
+    p4 = viseme15_probs_to_openness4(v15, mouth_curves=mc)
+    p3 = viseme15_probs_to_openness3(v15, mouth_curves=mc)
+    assert p4.shape == (24, 4) and np.allclose(p4.sum(axis=-1), 1.0, atol=1e-5)
+    assert p3.shape == (24, 3) and np.allclose(p3.sum(axis=-1), 1.0, atol=1e-5)
+
+    c4 = decode_openness_cues(v15, mouth_curves=mc, levels=4)
+    c4_kana = decode_openness_cues(v15, mouth_curves=mc, levels=4, kana=True)
+    c3 = decode_openness_cues(v15, mouth_curves=mc, levels=3)
+    c3_kana = decode_openness_cues(v15, mouth_curves=mc, levels=3, kana=True)
+
+    assert [c.value for c in c4] == ["closed", "small", "mid", "open", "closed"]
+    assert [c.value for c in c4_kana] == ["閉", "小", "中", "大", "閉"]
+    assert [c.value for c in c3] == ["closed", "half", "open", "closed"]
+    assert [c.value for c in c3_kana] == ["閉", "半開", "開", "閉"]
+
+    # VocalGate closure masks entire openness track cleanly to closed
+    vg_closed = np.ones((24,), dtype=bool)
+    assert [c.value for c in decode_openness_cues(v15, mouth_curves=mc, levels=4, vocal_gate_closed=vg_closed)] == ["closed"]
+    assert [c.value for c in decode_openness_cues(v15, mouth_curves=mc, levels=3, vocal_gate_closed=vg_closed)] == ["closed"]
+
+    # Exporters (Moho .dat & AE .jsx) support openness4 and openness3 cleanly
+    dat4 = export_moho_dat(c4, fps=24.0, mouth_set="openness4")
+    assert "MohoSwitch1\n" in dat4 and "closed\n" in dat4 and "small\n" in dat4 and "mid\n" in dat4 and "open\n" in dat4
+    jsx4 = export_after_effects_jsx(c4, fps=24.0, mouth_set="openness4")
+    assert "4-frame kuchipaku mouth" in jsx4 and '"open"' in jsx4
+    jsx3 = export_after_effects_jsx(c3, fps=24.0, mouth_set="openness3")
+    assert "3-frame kuchipaku mouth" in jsx3 and '"half"' in jsx3
+
+    # Rhubarb fallback projection
+    rb_cues = [MouthCue(0.0, 0.1, "X"), MouthCue(0.1, 0.2, "B"), MouthCue(0.2, 0.3, "C"), MouthCue(0.3, 0.4, "D")]
+    assert [c.value for c in cues_to_openness(rb_cues, levels=4, kana=True)] == ["閉", "小", "中", "大"]
+    assert [c.value for c in cues_to_openness(rb_cues, levels=3, kana=True)] == ["閉", "半開", "開"]
 
 

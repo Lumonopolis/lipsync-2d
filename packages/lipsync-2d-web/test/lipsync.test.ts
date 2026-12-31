@@ -18,9 +18,13 @@ import {
   createSlaneyMelFilterbank,
   computeVocalGateClosed,
   decodeAnimeCues,
+  decodeOpenness3Cues,
+  decodeOpenness4Cues,
   decodeRhubarbCues,
   decodeVisemeCues,
   viseme15ProbsToAnime6,
+  viseme15ProbsToOpenness3,
+  viseme15ProbsToOpenness4,
   hzToMelSlaney,
   melToHzSlaney,
   mergeCueWithNeighbor,
@@ -42,6 +46,7 @@ import {
   toSpineJson,
   toUnityAnim,
   cuesToAnimeVowels,
+  cuesToOpenness,
   parseLab,
   parseScoreText,
   parseSvp,
@@ -704,5 +709,51 @@ describe("Vocal synth score parsers, Cubism .motion3.json, PSDToolKit .lab, and 
     expect(bgmRes.denoiseStrength).toBe(1);
     const bgmMutedFrac = Array.from(bgmRes.hardNonSpeech).reduce((a, b) => a + b, 0) / bgmRes.hardNonSpeech.length;
     expect(bgmMutedFrac).toBeGreaterThan(0.9);
+  });
+
+  it("decodes Japanese 4-level (閉/小/中/大) and 3-level (閉/半開/開) openness cues and exports cleanly", () => {
+    const T = 24;
+    const v15 = new Float32Array(T * 15).fill(1e-4);
+    const mc = new Float32Array(T * 3);
+    for (let t = 0; t < T; t++) {
+      const idx = t < 4 ? 0 : t < 9 ? 12 : t < 14 ? 11 : t < 19 ? 10 : t < 20 ? 1 : 0;
+      v15[t * 15 + idx] = 0.92;
+      let s = 0;
+      for (let c = 0; c < 15; c++) s += v15[t * 15 + c]!;
+      for (let c = 0; c < 15; c++) v15[t * 15 + c] = v15[t * 15 + c]! / s;
+      mc[t * 3] = t < 4 || t >= 19 ? 0 : t < 9 ? 0.3 : t < 14 ? 0.55 : 0.92;
+    }
+
+    const p4 = viseme15ProbsToOpenness4(v15, mc);
+    const p3 = viseme15ProbsToOpenness3(v15, mc);
+    expect(p4.length).toBe(T * 4);
+    expect(p3.length).toBe(T * 3);
+
+    const c4 = decodeOpenness4Cues(v15, { mouthCurves: mc });
+    const c4Kana = decodeOpenness4Cues(v15, { mouthCurves: mc, kana: true });
+    const c3 = decodeOpenness3Cues(v15, { mouthCurves: mc });
+    const c3Kana = decodeOpenness3Cues(v15, { mouthCurves: mc, kana: true });
+    expect(c4.map((c) => c.value)).toEqual(["closed", "small", "mid", "open", "closed"]);
+    expect(c4Kana.map((c) => c.value)).toEqual(["閉", "小", "中", "大", "閉"]);
+    expect(c3.map((c) => c.value)).toEqual(["closed", "half", "open", "closed"]);
+    expect(c3Kana.map((c) => c.value)).toEqual(["閉", "半開", "開", "閉"]);
+
+    const vgClosed = new Uint8Array(T).fill(1);
+    expect(decodeOpenness4Cues(v15, { mouthCurves: mc, vocalGateClosed: vgClosed }).map((c) => c.value)).toEqual([
+      "closed",
+    ]);
+
+    const rbCues = [
+      { start: 0, end: 0.1, value: "X" as const, confidence: 0.9 },
+      { start: 0.1, end: 0.2, value: "B" as const, confidence: 0.9 },
+      { start: 0.2, end: 0.3, value: "C" as const, confidence: 0.9 },
+      { start: 0.3, end: 0.4, value: "D" as const, confidence: 0.9 },
+    ];
+    expect(cuesToOpenness(rbCues, 4, true).map((c) => c.value)).toEqual(["閉", "小", "中", "大"]);
+    expect(cuesToOpenness(rbCues, 3, true).map((c) => c.value)).toEqual(["閉", "半開", "開"]);
+    expect(toMohoDat(rbCues, 24, false, "openness4")).toContain("closed\n");
+    expect(toMohoDat(rbCues, 24, false, "openness4")).toContain("open\n");
+    expect(toAfterEffectsJsx(rbCues, 24, "Mouth", true, "openness4")).toContain("4-frame kuchipaku mouth");
+    expect(toAfterEffectsJsx(rbCues, 24, "Mouth", true, "openness3")).toContain("3-frame kuchipaku mouth");
   });
 });

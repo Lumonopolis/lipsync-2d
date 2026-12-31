@@ -41,6 +41,38 @@ RHUBARB_TO_ANIME_VOWEL: dict[str, str] = {
     "H": "i",
 }
 
+OPENNESS4_LEVELS: tuple[str, ...] = ("closed", "small", "mid", "open")
+OPENNESS4_KANA: dict[str, str] = {"closed": "閉", "small": "小", "mid": "中", "open": "大"}
+OPENNESS4_TO_ID: dict[str, int] = {name: i for i, name in enumerate(OPENNESS4_LEVELS)}
+OPENNESS4_TO_RHUBARB: dict[str, str] = {"closed": "X", "small": "B", "mid": "C", "open": "D"}
+RHUBARB_TO_OPENNESS4: dict[str, str] = {
+    "X": "closed",
+    "A": "closed",
+    "B": "small",
+    "F": "small",
+    "G": "small",
+    "H": "small",
+    "C": "mid",
+    "E": "mid",
+    "D": "open",
+}
+
+OPENNESS3_LEVELS: tuple[str, ...] = ("closed", "half", "open")
+OPENNESS3_KANA: dict[str, str] = {"closed": "閉", "half": "半開", "open": "開"}
+OPENNESS3_TO_ID: dict[str, int] = {name: i for i, name in enumerate(OPENNESS3_LEVELS)}
+OPENNESS3_TO_RHUBARB: dict[str, str] = {"closed": "X", "half": "C", "open": "D"}
+RHUBARB_TO_OPENNESS3: dict[str, str] = {
+    "X": "closed",
+    "A": "closed",
+    "B": "half",
+    "C": "half",
+    "F": "half",
+    "G": "half",
+    "H": "half",
+    "D": "open",
+    "E": "open",
+}
+
 VISEME15_TO_ID: dict[str, int] = {name: i for i, name in enumerate(OCULUS_VISEMES)}
 RHUBARB9_TO_ID: dict[str, int] = {name: i for i, name in enumerate(RHUBARB_SHAPES)}
 ANIME6_TO_ID: dict[str, int] = {name: i for i, name in enumerate(ANIME_VOWELS)}
@@ -438,6 +470,66 @@ def viseme15_probs_to_anime6(viseme15_probs: np.ndarray) -> np.ndarray:
     )
     denom = np.maximum(p6.sum(axis=-1, keepdims=True), 1e-6)
     return (p6 / denom).astype(np.float32)
+
+
+def viseme15_probs_to_openness4(
+    viseme15_probs: np.ndarray,
+    mouth_curves: np.ndarray | None = None,
+) -> np.ndarray:
+    """Project [T, 15] Oculus viseme probs (+ optional jaw_open curve) to 4-level openness (closed, small, mid, open)."""
+    p15 = np.asarray(viseme15_probs, dtype=np.float32)
+    if p15.ndim != 2 or p15.shape[1] != len(OCULUS_VISEMES):
+        raise ValueError(f"Expected [T, {len(OCULUS_VISEMES)}] viseme15_probs, got {p15.shape}")
+    c_tight = p15[:, 2:9].sum(axis=1)
+    p_cls = p15[:, 0] + p15[:, 1]
+    p_sml = p15[:, 12] + p15[:, 14] + np.float32(0.15) * c_tight
+    p_mid = p15[:, 11] + p15[:, 13] + np.float32(0.25) * p15[:, 9]
+    p_opn = p15[:, 10]
+    if mouth_curves is not None:
+        mc = np.asarray(mouth_curves, dtype=np.float32)
+        if mc.ndim == 2 and mc.shape[0] >= p15.shape[0] and mc.shape[1] >= 1:
+            jaw = np.clip(mc[: p15.shape[0], 0], np.float32(0.0), np.float32(1.0))
+            up = np.clip((jaw - np.float32(0.68)) / np.float32(0.22), np.float32(0.0), np.float32(1.0)) * np.float32(0.35)
+            dn = np.clip((np.float32(0.26) - jaw) / np.float32(0.18), np.float32(0.0), np.float32(1.0)) * np.float32(0.25)
+            p_sml = p_sml + p_mid * dn
+            p_opn = p_opn + p_mid * up
+            p_mid = p_mid * (np.float32(1.0) - up - dn)
+    p4 = np.stack([p_cls, p_sml, p_mid, p_opn], axis=-1)
+    denom = np.maximum(p4.sum(axis=-1, keepdims=True), np.float32(1e-6))
+    return (p4 / denom).astype(np.float32)
+
+
+def viseme15_probs_to_openness3(
+    viseme15_probs: np.ndarray,
+    mouth_curves: np.ndarray | None = None,
+) -> np.ndarray:
+    """Project [T, 15] Oculus viseme probs (+ optional jaw_open curve) to 3-level openness (closed, half, open)."""
+    p15 = np.asarray(viseme15_probs, dtype=np.float32)
+    if p15.ndim != 2 or p15.shape[1] != len(OCULUS_VISEMES):
+        raise ValueError(f"Expected [T, {len(OCULUS_VISEMES)}] viseme15_probs, got {p15.shape}")
+    c_tight = p15[:, 2:9].sum(axis=1)
+    p_cls = p15[:, 0] + p15[:, 1]
+    p_hlf = (
+        p15[:, 12]
+        + p15[:, 14]
+        + np.float32(0.15) * c_tight
+        + np.float32(0.25) * p15[:, 9]
+        + np.float32(0.60) * p15[:, 11]
+        + np.float32(0.35) * p15[:, 13]
+    )
+    p_opn = p15[:, 10] + np.float32(0.40) * p15[:, 11] + np.float32(0.65) * p15[:, 13]
+    if mouth_curves is not None:
+        mc = np.asarray(mouth_curves, dtype=np.float32)
+        if mc.ndim == 2 and mc.shape[0] >= p15.shape[0] and mc.shape[1] >= 1:
+            jaw = np.clip(mc[: p15.shape[0], 0], np.float32(0.0), np.float32(1.0))
+            up = np.clip((jaw - np.float32(0.65)) / np.float32(0.25), np.float32(0.0), np.float32(1.0)) * np.float32(0.35)
+            dn = np.clip((np.float32(0.28) - jaw) / np.float32(0.18), np.float32(0.0), np.float32(1.0)) * np.float32(0.25)
+            new_hlf = p_hlf * (np.float32(1.0) - up) + p_opn * dn
+            new_opn = p_opn * (np.float32(1.0) - dn) + p_hlf * up
+            p_hlf, p_opn = new_hlf, new_opn
+    p3 = np.stack([p_cls, p_hlf, p_opn], axis=-1)
+    denom = np.maximum(p3.sum(axis=-1, keepdims=True), np.float32(1e-6))
+    return (p3 / denom).astype(np.float32)
 
 
 def build_vocab_projection_matrices(

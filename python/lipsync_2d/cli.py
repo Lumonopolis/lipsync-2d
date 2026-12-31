@@ -17,6 +17,7 @@ from lipsync_2d.decode import (
     compute_vocal_gate_closed,
     decode_anime_cues,
     decode_cues,
+    decode_openness_cues,
 )
 from lipsync_2d.numpy_infer import NumpyLipSyncModel, load_wav_mono_16k_np
 from lipsync_2d.scores import SCORE_EXTENSIONS, is_score_file, load_score_file
@@ -197,6 +198,14 @@ def resolve_model_path(model_arg: Path | None, repo_id: str, variant: str = "fp1
         ) from exc
 
 
+def _normalize_mouth_set(raw: str) -> str:
+    if raw == "kuchipaku":
+        return "openness4"
+    if raw == "kuchipaku3":
+        return "openness3"
+    return raw
+
+
 def _format_output(
     fmt: str,
     cues,
@@ -210,27 +219,34 @@ def _format_output(
     mouth_set: str = "rhubarb",
     live2d_vowels: bool = False,
     anime_cues=None,
+    openness_cues=None,
 ) -> str:
     stem = Path(sound_name).stem or "lipsync"
+    eff_set = _normalize_mouth_set(mouth_set)
     eff_anime = anime_cues if anime_cues is not None else cues
+    eff_cues = (
+        openness_cues
+        if eff_set in ("openness4", "openness3") and openness_cues is not None
+        else (eff_anime if eff_set == "anime" and fmt in ("dat", "ae") else cues)
+    )
     if fmt == "json":
-        return export_rhubarb_json(cues, sound_name, duration)
+        return export_rhubarb_json(eff_cues if eff_set in ("openness4", "openness3") else cues, sound_name, duration)
     if fmt == "tsv":
-        return export_rhubarb_tsv(cues)
+        return export_rhubarb_tsv(eff_cues if eff_set in ("openness4", "openness3") else cues)
     if fmt == "xml":
-        return export_rhubarb_xml(cues, sound_name, duration)
+        return export_rhubarb_xml(eff_cues if eff_set in ("openness4", "openness3") else cues, sound_name, duration)
     if fmt == "dat":
         return export_moho_dat(
-            eff_anime if mouth_set == "anime" else cues,
+            eff_cues,
             fps=fps,
             use_preston_blair=dat_preston_blair,
-            mouth_set=mouth_set,
+            mouth_set=eff_set,
         )
     if fmt == "ae":
         return export_after_effects_jsx(
-            eff_anime if mouth_set == "anime" else cues,
+            eff_cues,
             fps=fps,
-            mouth_set=mouth_set,
+            mouth_set=eff_set,
         )
     if fmt == "spine":
         return export_spine_json(cues, animation_name=stem)
@@ -371,9 +387,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mouth-set",
-        choices=("rhubarb", "anime"),
+        choices=("rhubarb", "anime", "openness4", "openness3", "kuchipaku", "kuchipaku3"),
         default="rhubarb",
-        help="Mouth shape preset for DAT/AE exports: rhubarb (X, A-H) or anime (N, a, i, u, e, o)",
+        help="Mouth preset: rhubarb (X, A-H), anime (N, a-o), openness4/kuchipaku (closed/small/mid/open), or openness3/kuchipaku3 (closed/half/open)",
     )
     parser.add_argument(
         "--live2d-vowels",
@@ -426,7 +442,11 @@ def build_batch_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-duration-ms", type=float, default=40.0)
     parser.add_argument("--fps", "--datFrameRate", dest="fps", type=float, default=24.0)
     parser.add_argument("--dat-preston-blair", "--datUsePrestonBlair", dest="dat_preston_blair", action="store_true")
-    parser.add_argument("--mouth-set", choices=("rhubarb", "anime"), default="rhubarb")
+    parser.add_argument(
+        "--mouth-set",
+        choices=("rhubarb", "anime", "openness4", "openness3", "kuchipaku", "kuchipaku3"),
+        default="rhubarb",
+    )
     parser.add_argument("--live2d-vowels", action="store_true")
     parser.add_argument("--track", type=str, default=None)
     parser.add_argument("--recursive", action="store_true", help="Scan subdirectories recursively")
@@ -499,10 +519,25 @@ def _run_batch(argv: list[str]) -> int:
                 denoise_strength = robust.denoise_strength
                 clip_snr_db = robust.clip_snr_db
                 hard_aligned = robust.hard_non_speech[: len(v15_probs)]
+            eff_mouth_set = _normalize_mouth_set(args.mouth_set)
             anime_cues = None
-            if (args.mouth_set == "anime" or "lab" in formats) and len(v15_probs) > 0 and not is_score_file(src_path):
+            if (eff_mouth_set == "anime" or "lab" in formats) and len(v15_probs) > 0 and not is_score_file(src_path):
                 anime_cues = decode_anime_cues(
                     v15_probs,
+                    switch_penalty=args.switch_penalty,
+                    min_duration_ms=args.min_duration_ms,
+                    audio_rms_db=rms_aligned,
+                    hard_non_speech=hard_aligned,
+                    vocal_gate_closed=vg_closed,
+                    denoise_strength=denoise_strength,
+                    total_duration=duration,
+                )
+            openness_cues = None
+            if eff_mouth_set in ("openness4", "openness3") and len(v15_probs) > 0:
+                openness_cues = decode_openness_cues(
+                    v15_probs,
+                    mouth_curves=curves,
+                    levels=4 if eff_mouth_set == "openness4" else 3,
                     switch_penalty=args.switch_penalty,
                     min_duration_ms=args.min_duration_ms,
                     audio_rms_db=rms_aligned,
@@ -523,9 +558,10 @@ def _run_batch(argv: list[str]) -> int:
                     duration,
                     args.fps,
                     args.dat_preston_blair,
-                    mouth_set=args.mouth_set,
+                    mouth_set=eff_mouth_set,
                     live2d_vowels=args.live2d_vowels,
                     anime_cues=anime_cues,
+                    openness_cues=openness_cues,
                 )
                 out_path = out_base_dir / f"{src_path.stem}{FORMAT_EXTENSIONS[fmt]}"
                 out_path.write_text(text, encoding="utf-8")
@@ -607,10 +643,25 @@ def main(argv: list[str] | None = None) -> int:
             denoise_strength = robust.denoise_strength
             hard_aligned = robust.hard_non_speech[: len(v15_probs)]
             _emit_machine_event(args.machine_readable, "progress", value=0.85)
+        eff_mouth_set = _normalize_mouth_set(args.mouth_set)
         anime_cues = None
-        if (args.mouth_set == "anime" or args.export_format == "lab") and len(v15_probs) > 0 and not is_score_file(args.input_wav):
+        if (eff_mouth_set == "anime" or args.export_format == "lab") and len(v15_probs) > 0 and not is_score_file(args.input_wav):
             anime_cues = decode_anime_cues(
                 v15_probs,
+                switch_penalty=args.switch_penalty,
+                min_duration_ms=args.min_duration_ms,
+                audio_rms_db=rms_aligned,
+                hard_non_speech=hard_aligned,
+                vocal_gate_closed=vg_closed,
+                denoise_strength=denoise_strength,
+                total_duration=duration,
+            )
+        openness_cues = None
+        if eff_mouth_set in ("openness4", "openness3") and len(v15_probs) > 0:
+            openness_cues = decode_openness_cues(
+                v15_probs,
+                mouth_curves=curves,
+                levels=4 if eff_mouth_set == "openness4" else 3,
                 switch_penalty=args.switch_penalty,
                 min_duration_ms=args.min_duration_ms,
                 audio_rms_db=rms_aligned,
@@ -629,9 +680,10 @@ def main(argv: list[str] | None = None) -> int:
             duration,
             args.fps,
             args.dat_preston_blair,
-            mouth_set=args.mouth_set,
+            mouth_set=eff_mouth_set,
             live2d_vowels=args.live2d_vowels,
             anime_cues=anime_cues,
+            openness_cues=openness_cues,
         )
 
         if args.output is not None:

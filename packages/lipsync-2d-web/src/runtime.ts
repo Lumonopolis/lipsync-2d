@@ -19,6 +19,8 @@ import {
   applyNoiseAwareSilencePrior,
   computeVocalGateClosed,
   decodeAnimeCues,
+  decodeOpenness3Cues,
+  decodeOpenness4Cues,
   decodeRhubarbCues,
   decodeVisemeCues,
   type ViterbiDecodeOptions,
@@ -52,6 +54,8 @@ export interface AnalysisResult {
   rhubarbCues: LipSyncCue<RhubarbShape>[];
   visemeCues: LipSyncCue<OculusViseme>[];
   animeCues?: LipSyncCue<string>[];
+  openness4Cues?: LipSyncCue<string>[];
+  openness3Cues?: LipSyncCue<string>[];
   duration: number;
   backend: InferenceBackend;
   inferenceMs: number;
@@ -394,6 +398,8 @@ export class LipSyncEngine {
         rhubarbCues: [],
         visemeCues: [],
         animeCues: [],
+        openness4Cues: [],
+        openness3Cues: [],
         duration,
         backend: this.backend,
         inferenceMs: 0,
@@ -502,12 +508,32 @@ export class LipSyncEngine {
       ...decodeOptions,
       totalDurationSec: duration,
     });
+    const openness4Cues = decodeOpenness4Cues(flatVisemeProbs, {
+      mouthCurves: cRaw,
+      audioRmsDb: energyDb,
+      hardNonSpeech: mel.hardNonSpeech,
+      vocalGateClosed,
+      denoiseStrength: mel.denoiseStrength,
+      ...decodeOptions,
+      totalDurationSec: duration,
+    });
+    const openness3Cues = decodeOpenness3Cues(flatVisemeProbs, {
+      mouthCurves: cRaw,
+      audioRmsDb: energyDb,
+      hardNonSpeech: mel.hardNonSpeech,
+      vocalGateClosed,
+      denoiseStrength: mel.denoiseStrength,
+      ...decodeOptions,
+      totalDurationSec: duration,
+    });
 
     return {
       frames,
       rhubarbCues,
       visemeCues,
       animeCues,
+      openness4Cues,
+      openness3Cues,
       duration,
       backend: this.backend,
       inferenceMs,

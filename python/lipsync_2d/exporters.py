@@ -14,8 +14,14 @@ from lipsync_2d.visemes import (
     ANIME_VOWEL_KANA,
     ANIME_VOWELS,
     OCULUS_VISEMES,
+    OPENNESS3_KANA,
+    OPENNESS3_TO_ID,
+    OPENNESS4_KANA,
+    OPENNESS4_TO_ID,
     RHUBARB_SHAPES,
     RHUBARB_TO_ANIME_VOWEL,
+    RHUBARB_TO_OPENNESS3,
+    RHUBARB_TO_OPENNESS4,
 )
 
 PRESTON_BLAIR_MAP: dict[str, str] = {
@@ -37,6 +43,25 @@ def cues_to_anime_vowels(cues: list[MouthCue], *, kana: bool = False) -> list[Mo
     for c in cues:
         base = RHUBARB_TO_ANIME_VOWEL.get(c.value, c.value if c.value in ANIME6_TO_ID else "N")
         val = ANIME_VOWEL_KANA[base] if kana else base
+        if out and out[-1].value == val and abs(out[-1].end - c.start) <= 0.005:
+            out[-1] = MouthCue(start=out[-1].start, end=c.end, value=val)
+        else:
+            out.append(MouthCue(start=c.start, end=c.end, value=val))
+    return out
+
+
+def cues_to_openness(cues: list[MouthCue], *, levels: int = 4, kana: bool = False) -> list[MouthCue]:
+    """Project cues to Japanese 口パク openness levels (4: closed/small/mid/open; 3: closed/half/open)."""
+    if levels == 4:
+        rb_map, valid, kana_map = RHUBARB_TO_OPENNESS4, OPENNESS4_TO_ID, OPENNESS4_KANA
+    elif levels == 3:
+        rb_map, valid, kana_map = RHUBARB_TO_OPENNESS3, OPENNESS3_TO_ID, OPENNESS3_KANA
+    else:
+        raise ValueError(f"Unsupported openness levels={levels}; expected 3 or 4")
+    out: list[MouthCue] = []
+    for c in cues:
+        base = rb_map.get(c.value, c.value if c.value in valid else "closed")
+        val = kana_map[base] if kana else base
         if out and out[-1].value == val and abs(out[-1].end - c.start) <= 0.005:
             out[-1] = MouthCue(start=out[-1].start, end=c.end, value=val)
         else:
@@ -472,11 +497,18 @@ def export_moho_dat(
 ) -> str:
     """Format cues as a Moho / OpenToonz / Tahoma2D switch-layer .dat file."""
     fps = _validate_fps(fps)
-    effective_cues = cues_to_anime_vowels(cues, kana=False) if mouth_set == "anime" else cues
+    if mouth_set == "anime":
+        effective_cues = cues_to_anime_vowels(cues, kana=False)
+    elif mouth_set == "openness4":
+        effective_cues = cues_to_openness(cues, levels=4, kana=False)
+    elif mouth_set == "openness3":
+        effective_cues = cues_to_openness(cues, levels=3, kana=False)
+    else:
+        effective_cues = cues
     frame_map: dict[int, str] = {}
     for c in effective_cues:
         frame = max(1, int(round(float(c.start) * float(fps))) + 1)
-        if mouth_set == "anime":
+        if mouth_set in ("anime", "openness4", "openness3"):
             label = c.value
         else:
             label = PRESTON_BLAIR_MAP.get(c.value, c.value) if use_preston_blair else c.value
@@ -506,6 +538,14 @@ def export_after_effects_jsx(
         active_cues = cues_to_anime_vowels(cues, kana=False)
         shape_to_idx = dict(ANIME6_TO_ID)
         usage_hint = "// Usage: Select your 6-frame anime mouth precomp layer (frames 0..5 = N,a,i,u,e,o)"
+    elif mouth_set == "openness4":
+        active_cues = cues_to_openness(cues, levels=4, kana=False)
+        shape_to_idx = dict(OPENNESS4_TO_ID)
+        usage_hint = "// Usage: Select your 4-frame kuchipaku mouth precomp layer (frames 0..3 = closed,small,mid,open)"
+    elif mouth_set == "openness3":
+        active_cues = cues_to_openness(cues, levels=3, kana=False)
+        shape_to_idx = dict(OPENNESS3_TO_ID)
+        usage_hint = "// Usage: Select your 3-frame kuchipaku mouth precomp layer (frames 0..2 = closed,half,open)"
     else:
         active_cues = cues
         shape_to_idx = {s: i for i, s in enumerate(RHUBARB_SHAPES)}

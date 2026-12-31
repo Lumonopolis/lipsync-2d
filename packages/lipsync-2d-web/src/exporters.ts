@@ -2,11 +2,20 @@ import {
   ANIME_VOWELS,
   ANIME_VOWEL_KANA,
   OCULUS_VISEMES,
+  OPENNESS3_KANA,
+  OPENNESS3_LEVELS,
+  OPENNESS4_KANA,
+  OPENNESS4_LEVELS,
   RHUBARB_SHAPES,
   RHUBARB_TO_ANIME_VOWEL,
+  RHUBARB_TO_OPENNESS3,
+  RHUBARB_TO_OPENNESS4,
   type AnimeVowel,
   type FramePrediction,
   type LipSyncCue,
+  type MouthSetMode,
+  type Openness3Level,
+  type Openness4Level,
   type RhubarbJsonOutput,
   type RhubarbShape,
 } from "./constants.js";
@@ -52,7 +61,7 @@ function clamp11(v: number): number {
  * Export cues in 100% Rhubarb Lip Sync compatible JSON schema.
  */
 export function toRhubarbJson(
-  cues: readonly LipSyncCue<RhubarbShape>[],
+  cues: readonly LipSyncCue<string>[],
   duration: number,
   soundFile: string,
 ): string {
@@ -73,7 +82,7 @@ export function toRhubarbJson(
 /**
  * Export cues in official Rhubarb Lip Sync TSV format (start<TAB>value).
  */
-export function toRhubarbTsv(cues: readonly LipSyncCue<RhubarbShape>[]): string {
+export function toRhubarbTsv(cues: readonly LipSyncCue<string>[]): string {
   if (cues.length === 0) return "";
   return cues.map((cue) => `${cue.start.toFixed(2)}\t${cue.value}`).join("\n") + "\n";
 }
@@ -82,7 +91,7 @@ export function toRhubarbTsv(cues: readonly LipSyncCue<RhubarbShape>[]): string 
  * Export cues in Rhubarb Lip Sync XML format.
  */
 export function toRhubarbXml(
-  cues: readonly LipSyncCue<RhubarbShape>[],
+  cues: readonly LipSyncCue<string>[],
   duration: number,
   soundFile: string,
 ): string {
@@ -309,6 +318,36 @@ export function cuesToAnimeVowels(
   return out;
 }
 
+export function cuesToOpenness(
+  cues: readonly LipSyncCue<string>[],
+  levels: 3 | 4 = 4,
+  kana = false,
+): LipSyncCue<string>[] {
+  const out: LipSyncCue<string>[] = [];
+  for (const c of cues) {
+    let value: string;
+    if (levels === 4) {
+      const base: Openness4Level =
+        (RHUBARB_TO_OPENNESS4 as Record<string, Openness4Level>)[c.value] ??
+        ((OPENNESS4_LEVELS as readonly string[]).includes(c.value) ? (c.value as Openness4Level) : "closed");
+      value = kana ? OPENNESS4_KANA[base] : base;
+    } else {
+      const base: Openness3Level =
+        (RHUBARB_TO_OPENNESS3 as Record<string, Openness3Level>)[c.value] ??
+        ((OPENNESS3_LEVELS as readonly string[]).includes(c.value) ? (c.value as Openness3Level) : "closed");
+      value = kana ? OPENNESS3_KANA[base] : base;
+    }
+    const prev = out[out.length - 1];
+    if (prev && prev.value === value && Math.abs(prev.end - c.start) <= 0.005) {
+      prev.end = c.end;
+      prev.confidence = Math.min(prev.confidence, c.confidence);
+    } else {
+      out.push({ start: c.start, end: c.end, value, confidence: c.confidence });
+    }
+  }
+  return out;
+}
+
 function decimateLinearPoints(
   times: readonly number[],
   values: readonly number[],
@@ -494,21 +533,28 @@ export function toMohoDat(
   cues: readonly LipSyncCue<RhubarbShape>[],
   fps = 24,
   usePrestonBlair = false,
-  mouthSet: "rhubarb" | "anime" = "rhubarb",
+  mouthSet: MouthSetMode = "rhubarb",
 ): string {
   if (fps <= 0 || !Number.isFinite(fps)) {
     throw new RangeError(`Invalid fps: ${fps}`);
   }
-  const activeCues = mouthSet === "anime" ? cuesToAnimeVowels(cues, false) : cues;
+  const activeCues: readonly LipSyncCue<string>[] =
+    mouthSet === "anime"
+      ? cuesToAnimeVowels(cues, false)
+      : mouthSet === "openness4"
+        ? cuesToOpenness(cues, 4, false)
+        : mouthSet === "openness3"
+          ? cuesToOpenness(cues, 3, false)
+          : cues;
   const frameMap = new Map<number, string>();
   for (const c of activeCues) {
     const frame = Math.max(1, Math.round(c.start * fps) + 1);
     const label =
-      mouthSet === "anime"
-        ? c.value
-        : usePrestonBlair
+      mouthSet === "rhubarb"
+        ? usePrestonBlair
           ? PRESTON_BLAIR_MAP[c.value as RhubarbShape]
-          : c.value;
+          : c.value
+        : c.value;
     frameMap.set(frame, label);
   }
   const sortedFrames = Array.from(frameMap.keys()).sort((a, b) => a - b);
@@ -536,21 +582,36 @@ export function toAfterEffectsJsx(
   fps = 24,
   layerName = "Mouth",
   addMarkers = true,
-  mouthSet: "rhubarb" | "anime" = "rhubarb",
+  mouthSet: MouthSetMode = "rhubarb",
 ): string {
   if (fps <= 0 || !Number.isFinite(fps)) {
     throw new RangeError(`Invalid fps: ${fps}`);
   }
-  const activeCues = mouthSet === "anime" ? cuesToAnimeVowels(cues, false) : cues;
+  const activeCues: readonly LipSyncCue<string>[] =
+    mouthSet === "anime"
+      ? cuesToAnimeVowels(cues, false)
+      : mouthSet === "openness4"
+        ? cuesToOpenness(cues, 4, false)
+        : mouthSet === "openness3"
+          ? cuesToOpenness(cues, 3, false)
+          : cues;
   const usageHint =
     mouthSet === "anime"
       ? "// Usage: Select your 6-frame anime mouth precomp layer (frames 0..5 = N,a,i,u,e,o)"
-      : "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)";
+      : mouthSet === "openness4"
+        ? "// Usage: Select your 4-frame kuchipaku mouth precomp layer (frames 0..3 = closed,small,mid,open)"
+        : mouthSet === "openness3"
+          ? "// Usage: Select your 3-frame kuchipaku mouth precomp layer (frames 0..2 = closed,half,open)"
+          : "// Usage: Select your 9-frame mouth precomp layer (frames 0..8 = X,A,B,C,D,E,F,G,H)";
   const cueRows = activeCues.map((c) => {
     const idx =
       mouthSet === "anime"
         ? Math.max(0, (ANIME_VOWELS as readonly string[]).indexOf(c.value))
-        : Math.max(0, RHUBARB_SHAPES.indexOf(c.value as RhubarbShape));
+        : mouthSet === "openness4"
+          ? Math.max(0, (OPENNESS4_LEVELS as readonly string[]).indexOf(c.value))
+          : mouthSet === "openness3"
+            ? Math.max(0, (OPENNESS3_LEVELS as readonly string[]).indexOf(c.value))
+            : Math.max(0, RHUBARB_SHAPES.indexOf(c.value as RhubarbShape));
     return `    [${round4(c.start)}, ${round4(c.end)}, ${idx}, ${es3String(c.value)}]`;
   });
   return [

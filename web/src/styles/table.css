@@ -93,7 +93,18 @@
   justify-content: center;
   gap: 36px;
 }
+#chart.openness4 {
+  grid-template-columns: repeat(4, 88px);
+  justify-content: center;
+  gap: 44px;
+}
+#chart.openness3 {
+  grid-template-columns: repeat(3, 94px);
+  justify-content: center;
+  gap: 54px;
+}
 #chart .letter.kana { font: 700 22px sans-serif; }
+#chart .letter.kana.two-char { font: 700 16px sans-serif; }
 #chart button {
   --turn: -.6deg;
   min-width: 44px;
@@ -185,6 +196,14 @@
     grid-template-columns: repeat(3, 82px);
     justify-content: center;
     gap: 12px 14px;
+  }
+  #chart.openness4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  #chart.openness3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
   }
   #chart button { height: 82px; }
   #chart .hint { font-size: 12.6px; }

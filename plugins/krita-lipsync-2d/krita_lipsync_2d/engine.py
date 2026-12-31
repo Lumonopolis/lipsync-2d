@@ -36,6 +36,16 @@ AGC_MAX_GAIN = 10.0
 RHUBARB_SHAPES: tuple[str, ...] = ("X", "A", "B", "C", "D", "E", "F", "G", "H")
 ANIME_CANONICAL_RHUBARB: tuple[str, ...] = ("X", "D", "B", "F", "C", "E")
 ANIME_VOWEL_TO_RHUBARB: dict[str, str] = {"N": "X", "a": "D", "i": "B", "u": "F", "e": "C", "o": "E"}
+OPENNESS4_CANONICAL_RHUBARB: tuple[str, ...] = ("X", "B", "C", "D")
+OPENNESS4_TO_RHUBARB: dict[str, str] = {"closed": "X", "small": "B", "mid": "C", "open": "D"}
+OPENNESS3_CANONICAL_RHUBARB: tuple[str, ...] = ("X", "C", "D")
+OPENNESS3_TO_RHUBARB: dict[str, str] = {"closed": "X", "half": "C", "open": "D"}
+RHUBARB_TO_OPENNESS4_RHUBARB: dict[str, str] = {
+    "X": "X", "A": "X", "B": "B", "F": "B", "G": "B", "H": "B", "C": "C", "E": "C", "D": "D",
+}
+RHUBARB_TO_OPENNESS3_RHUBARB: dict[str, str] = {
+    "X": "X", "A": "X", "B": "C", "C": "C", "F": "C", "G": "C", "H": "C", "D": "D", "E": "D",
+}
 DEFAULT_SWITCH_PENALTY: float = 0.8
 _RHUBARB_OPEN_VOWELS: tuple[int, ...] = (3, 4, 5, 6, 8)
 VOCAL_GATE_ENTER: float = 0.18
@@ -734,13 +744,14 @@ def _decode_cues_stdlib(
     switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
     anime: bool = False,
+    mode: str | None = None,
+    mouth_curves: array | None = None,
 ) -> list[MouthCue]:
     if n_frames == 0:
         return []
 
-    if anime:
-        n_classes = 6
-        labels = ANIME_CANONICAL_RHUBARB
+    eff_mode = mode if mode is not None else ("anime" if anime else "rhubarb")
+    if eff_mode in ("anime", "openness4", "openness3"):
         protected_cls = 0
         probs: list[list[float]] = []
         for t in range(n_frames):
@@ -754,9 +765,46 @@ def _decode_cues_stdlib(
             exps = [math.exp(v - mx) for v in row15]
             s = sum(exps)
             p15 = [e / s for e in exps]
-            raw6 = [p15[0] + p15[1], p15[10], p15[12], p15[14], p15[11], p15[13]]
-            denom = max(sum(raw6), 1e-6)
-            probs.append([v / denom for v in raw6])
+            if eff_mode == "anime":
+                raw = [p15[0] + p15[1], p15[10], p15[12], p15[14], p15[11], p15[13]]
+            elif eff_mode == "openness4":
+                c_tight = p15[2] + p15[3] + p15[4] + p15[5] + p15[6] + p15[7] + p15[8]
+                p_cls = p15[0] + p15[1]
+                p_sml = p15[12] + p15[14] + 0.15 * c_tight
+                p_mid = p15[11] + p15[13] + 0.25 * p15[9]
+                p_opn = p15[10]
+                if mouth_curves is not None and (t * 3) < len(mouth_curves):
+                    jaw = max(0.0, min(1.0, float(mouth_curves[t * 3])))
+                    up = max(0.0, min(1.0, (jaw - 0.68) / 0.22)) * 0.35
+                    dn = max(0.0, min(1.0, (0.26 - jaw) / 0.18)) * 0.25
+                    p_sml = p_sml + p_mid * dn
+                    p_opn = p_opn + p_mid * up
+                    p_mid = p_mid * (1.0 - up - dn)
+                raw = [p_cls, p_sml, p_mid, p_opn]
+            else:
+                c_tight = p15[2] + p15[3] + p15[4] + p15[5] + p15[6] + p15[7] + p15[8]
+                p_cls = p15[0] + p15[1]
+                p_hlf = p15[12] + p15[14] + 0.15 * c_tight + 0.25 * p15[9] + 0.60 * p15[11] + 0.35 * p15[13]
+                p_opn = p15[10] + 0.40 * p15[11] + 0.65 * p15[13]
+                if mouth_curves is not None and (t * 3) < len(mouth_curves):
+                    jaw = max(0.0, min(1.0, float(mouth_curves[t * 3])))
+                    up = max(0.0, min(1.0, (jaw - 0.65) / 0.25)) * 0.35
+                    dn = max(0.0, min(1.0, (0.28 - jaw) / 0.18)) * 0.25
+                    new_hlf = p_hlf * (1.0 - up) + p_opn * dn
+                    new_opn = p_opn * (1.0 - dn) + p_hlf * up
+                    p_hlf, p_opn = new_hlf, new_opn
+                raw = [p_cls, p_hlf, p_opn]
+            denom = max(sum(raw), 1e-6)
+            probs.append([v / denom for v in raw])
+        if eff_mode == "anime":
+            n_classes = 6
+            labels: tuple[str, ...] = ANIME_CANONICAL_RHUBARB
+        elif eff_mode == "openness4":
+            n_classes = 4
+            labels = OPENNESS4_CANONICAL_RHUBARB
+        else:
+            n_classes = 3
+            labels = OPENNESS3_CANONICAL_RHUBARB
     else:
         n_classes = 9
         labels = RHUBARB_SHAPES
@@ -809,7 +857,7 @@ def _decode_cues_stdlib(
         sil_mask[t] = in_sil
 
     pen: list[list[float]] | None = None
-    if not anime:
+    if eff_mode == "rhubarb":
         pen = [[0.0 if p == c else eff_switch for c in range(9)] for p in range(9)]
         for v in _RHUBARB_OPEN_VOWELS:
             pen[2][v] = eff_switch * 0.25
@@ -923,6 +971,7 @@ def analyze_wav_native(
     switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
     anime: bool = False,
+    mode: str | None = None,
 ) -> tuple[list[MouthCue], float]:
     """Run full zero-NumPy audio -> Mel/denoise -> CausalConvNeXt -> Viterbi cues pipeline."""
     wav_raw, sr = load_audio_mono_f32(audio_path)
@@ -1080,7 +1129,7 @@ def analyze_wav_native(
             mel_flat[idx] = (math.log(max(row[b], 0.0) + LOG_EPS) - DEFAULT_MEL_MEAN) * inv_std
             idx += 1
 
-    v15, r9, _mc, n_out = engine.forward(mel_flat, n_t)
+    v15, r9, mc, n_out = engine.forward(mel_flat, n_t)
     vg_closed: list[bool] | None = None
     if denoise != "off" and engine.has_vocal_gate and n_out > 0:
         if strength > 0.01:
@@ -1096,8 +1145,9 @@ def analyze_wav_native(
         vg_probs, n_vg = engine.forward_vgate(raw_mel_flat, n_t)
         if n_vg > 0:
             vg_closed = _compute_vocal_gate_closed_stdlib(vg_probs, n_out)
+    eff_mode = mode if mode is not None else ("anime" if anime else "rhubarb")
     cues = _decode_cues_stdlib(
-        v15 if anime else r9,
+        v15 if eff_mode in ("anime", "openness4", "openness3") else r9,
         n_out,
         rms_db=rms_db,
         hard_ns=hard_ns,
@@ -1107,12 +1157,24 @@ def analyze_wav_native(
         vocal_gate_closed=vg_closed,
         switch_penalty=switch_penalty,
         min_duration_ms=min_duration_ms,
-        anime=anime,
+        mode=eff_mode,
+        mouth_curves=mc,
     )
     return cues, duration
 
 
 _ENGINE_CACHE: dict[str, Any] = {}
+
+
+def _merge_mapped_cues(cues: list[MouthCue], mapping: dict[str, str]) -> list[MouthCue]:
+    out: list[MouthCue] = []
+    for c in cues:
+        val = mapping.get(c.value, "X")
+        if out and out[-1].value == val and abs(out[-1].end - c.start) <= 0.005:
+            out[-1] = MouthCue(out[-1].start, c.end, val)
+        else:
+            out.append(MouthCue(c.start, c.end, val))
+    return out
 
 
 def analyze_audio_file(
@@ -1121,8 +1183,10 @@ def analyze_audio_file(
     denoise: str = "auto",
     weights_path: str | Path | None = None,
     anime: bool = False,
+    mode: str | None = None,
 ) -> tuple[list[MouthCue], float]:
     """Run offline lip-sync from audio (C11/NumPy) or vocal-synth score (.ustx/.svp/.ust/.vsqx/.lab)."""
+    eff_mode = mode if mode is not None else ("anime" if anime else "rhubarb")
     p = Path(audio_path)
     if p.suffix.lower() in {".ustx", ".svp", ".ust", ".vsqx", ".lab"}:
         try:
@@ -1130,13 +1194,31 @@ def analyze_audio_file(
         except ImportError:
             from lipsync_2d.scores import load_score_file
         tl = load_score_file(p)
-        if anime and len(tl.viseme15_probs) > 0:
-            try:
-                from .core.decode import decode_anime_cues
-            except ImportError:
-                from lipsync_2d.decode import decode_anime_cues
-            a_cues = decode_anime_cues(tl.viseme15_probs, total_duration=tl.duration)
-            return [MouthCue(c.start, c.end, ANIME_VOWEL_TO_RHUBARB.get(c.value, "X")) for c in a_cues], tl.duration
+        if eff_mode == "anime":
+            if len(tl.viseme15_probs) > 0:
+                try:
+                    from .core.decode import decode_anime_cues
+                except ImportError:
+                    from lipsync_2d.decode import decode_anime_cues
+                a_cues = decode_anime_cues(tl.viseme15_probs, total_duration=tl.duration)
+                return [MouthCue(c.start, c.end, ANIME_VOWEL_TO_RHUBARB.get(c.value, "X")) for c in a_cues], tl.duration
+            return [MouthCue(c.start, c.end, c.value) for c in tl.cues], tl.duration
+        if eff_mode in ("openness4", "openness3"):
+            if len(tl.viseme15_probs) > 0:
+                try:
+                    from .core.decode import decode_openness_cues
+                except ImportError:
+                    from lipsync_2d.decode import decode_openness_cues
+                o_cues = decode_openness_cues(
+                    tl.viseme15_probs,
+                    mouth_curves=tl.mouth_curves if len(tl.mouth_curves) > 0 else None,
+                    levels=4 if eff_mode == "openness4" else 3,
+                    total_duration=tl.duration,
+                )
+                o_map = OPENNESS4_TO_RHUBARB if eff_mode == "openness4" else OPENNESS3_TO_RHUBARB
+                return [MouthCue(c.start, c.end, o_map.get(c.value, "X")) for c in o_cues], tl.duration
+            fb = RHUBARB_TO_OPENNESS4_RHUBARB if eff_mode == "openness4" else RHUBARB_TO_OPENNESS3_RHUBARB
+            return _merge_mapped_cues([MouthCue(c.start, c.end, c.value) for c in tl.cues], fb), tl.duration
         return [MouthCue(c.start, c.end, c.value) for c in tl.cues], tl.duration
 
     w_path = resolve_weights_path(weights_path)
@@ -1147,7 +1229,7 @@ def analyze_audio_file(
         if eng is None:
             eng = NativeLipSyncEngine(lib, w_path)
             _ENGINE_CACHE[f"c11:{key}"] = eng
-        return analyze_wav_native(eng, audio_path, denoise=denoise, anime=anime)
+        return analyze_wav_native(eng, audio_path, denoise=denoise, mode=eff_mode)
 
     # Pure-NumPy fallback when running on an architecture without a prebuilt C11 binary
     try:
@@ -1161,8 +1243,12 @@ def analyze_audio_file(
             model = NumpyLipSyncModel.from_npz(w_path)
             _ENGINE_CACHE[f"np:{key}"] = model
         res = analyze_wav_np(model, audio_path, denoise=denoise)  # type: ignore[arg-type]
-        if anime and res.anime_cues is not None:
+        if eff_mode == "anime" and res.anime_cues is not None:
             return [MouthCue(c.start, c.end, ANIME_VOWEL_TO_RHUBARB.get(c.value, "X")) for c in res.anime_cues], res.duration
+        if eff_mode == "openness4" and res.openness4_cues is not None:
+            return [MouthCue(c.start, c.end, OPENNESS4_TO_RHUBARB.get(c.value, "X")) for c in res.openness4_cues], res.duration
+        if eff_mode == "openness3" and res.openness3_cues is not None:
+            return [MouthCue(c.start, c.end, OPENNESS3_TO_RHUBARB.get(c.value, "X")) for c in res.openness3_cues], res.duration
         return [MouthCue(c.start, c.end, c.value) for c in res.cues], res.duration
     except ImportError as exc:
         raise RuntimeError(
