@@ -32,15 +32,23 @@ def _resolve_or_build_npz(
     repo_id: str,
     cache_dir: Path,
     quant: str = "fp16",
+    vocal_gate_arg: Path | None = None,
 ) -> Path:
     out_name = f"lipsync_student_{quant}.npz"
     if weights_arg is not None:
         if not weights_arg.exists():
             raise FileNotFoundError(f"Weights file not found: {weights_arg}")
-        if weights_arg.suffix.lower() == ".npz":
+        if weights_arg.suffix.lower() == ".npz" and vocal_gate_arg is None:
             return weights_arg
         out_npz = cache_dir / out_name
-        return export_npz_weights(weights_arg, out_npz, dtype="float16", quant=quant, compressed=False)
+        return export_npz_weights(
+            weights_arg,
+            out_npz,
+            dtype="float16",
+            quant=quant,
+            compressed=False,
+            vocal_gate_path=vocal_gate_arg,
+        )
 
     env_npz = os.environ.get("LIPSYNC_2D_NPZ")
     if env_npz and Path(env_npz).exists():
@@ -260,6 +268,7 @@ def build_krita_zip(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build universal Blender and Krita LipSync 2D plugin ZIPs.")
     parser.add_argument("--weights", type=Path, default=None, help="Path to .npz, .onnx, or .pt weights")
+    parser.add_argument("--vocal-gate", type=Path, default=None, help="Optional VocalGate .pt/.npz weights to bundle")
     parser.add_argument("--quant", choices=("fp16", "q8", "q4"), default="q4", help="Bundled weight precision (q4 ~1.8 MB default, q8 ~3.4 MB, fp16 ~6.4 MB)")
     parser.add_argument("--repo-id", type=str, default="Lumonopolis/lipsync-2d")
     parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "dist")
@@ -274,7 +283,9 @@ def main(argv: list[str] | None = None) -> int:
     do_krita = args.krita or (not args.blender and not args.krita)
 
     with tempfile.TemporaryDirectory(prefix="lipsync_npz_") as td:
-        npz_path = _resolve_or_build_npz(args.weights, args.repo_id, Path(td), quant=args.quant)
+        npz_path = _resolve_or_build_npz(
+            args.weights, args.repo_id, Path(td), quant=args.quant, vocal_gate_arg=args.vocal_gate
+        )
         if do_blender:
             bz = build_blender_zip(npz_path, args.out_dir, version=args.version, blender_bin=args.blender_bin)
             print(f"BUILT BLENDER: {bz} ({bz.stat().st_size / 1e6:.2f} MB / {bz.stat().st_size / (1024*1024):.2f} MiB)")

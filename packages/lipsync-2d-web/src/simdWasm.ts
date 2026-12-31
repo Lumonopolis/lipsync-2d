@@ -27,6 +27,13 @@ interface SimdExports extends WebAssembly.Exports {
     r9Ptr: number,
     mcPtr: number,
   ) => number;
+  ls2d_has_vgate?: () => number;
+  ls2d_vgate_offline?: (
+    rawMelPtr: number,
+    t10: number,
+    probsPtr: number,
+    scratchPtr: number,
+  ) => number;
 }
 
 export function isLs2dBuffer(bytes: Uint8Array): boolean {
@@ -49,6 +56,10 @@ export class SimdWasmRunner {
 
   isLoaded(): boolean {
     return this.exports !== null;
+  }
+
+  hasVocalGate(): boolean {
+    return this.exports?.ls2d_has_vgate !== undefined && this.exports.ls2d_has_vgate() !== 0;
   }
 
   private ensureMemory(requiredBytes: number): void {
@@ -130,6 +141,30 @@ export class SimdWasmRunner {
       mouthCurves: new Float32Array(ex.memory.buffer, mcPtr, nOut * 3).slice(),
       frames: nOut,
     };
+  }
+
+  forwardVocalGateOffline(rawMel: Float32Array, t10: number): Float32Array {
+    const ex = this.exports;
+    if (!ex || !ex.ls2d_vgate_offline || !this.hasVocalGate() || t10 < 2) {
+      return new Float32Array(0);
+    }
+    const t50 = Math.floor(t10 / 2);
+    const melBytes = t10 * N_MELS * 4;
+    const outBytes = t50 * 4;
+    const scratchBytes = (t50 + 8) * (160 + 256 + 256 + 512) * 4 + 65536;
+
+    const melPtr = this.ioBase;
+    const outPtr = (melPtr + melBytes + 15) & ~15;
+    const scratchPtr = (outPtr + outBytes + 15) & ~15;
+
+    this.ensureMemory(scratchPtr + scratchBytes);
+    new Float32Array(ex.memory.buffer, melPtr, t10 * N_MELS).set(rawMel.subarray(0, t10 * N_MELS));
+
+    const nOut = ex.ls2d_vgate_offline(melPtr, t10, outPtr, scratchPtr);
+    if (nOut < 0) {
+      throw new Error(`SIMD WASM VocalGate offline forward failed (code ${nOut})`);
+    }
+    return new Float32Array(ex.memory.buffer, outPtr, nOut).slice();
   }
 
   streamReset(): void {

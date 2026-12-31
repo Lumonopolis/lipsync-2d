@@ -10,7 +10,14 @@ from typing import Any
 
 import numpy as np
 
-from .decode import DEFAULT_SWITCH_PENALTY, MouthCue, apply_noise_aware_silence_prior, decode_anime_cues, decode_cues
+from .decode import (
+    DEFAULT_SWITCH_PENALTY,
+    MouthCue,
+    apply_noise_aware_silence_prior,
+    compute_vocal_gate_closed,
+    decode_anime_cues,
+    decode_cues,
+)
 from .features import (
     N_MELS,
     SAMPLE_RATE,
@@ -186,6 +193,79 @@ def extract_weights_from_state_dict(
     return weights
 
 
+def extract_vgate_weights_from_state_dict(
+    state_dict: dict[str, Any],
+    *,
+    dilations: tuple[int, ...] = (1, 2, 4, 8, 16),
+    lookahead_frames: int = DEFAULT_LOOKAHEAD,
+    dtype: str = "float16",
+    quant: str = "q8",
+) -> dict[str, np.ndarray]:
+    """Extract compact VocalGate CausalConvNeXt weights (FP16 stem/dw/ln/head + optional Q8_g64/Q4_g64 pw)."""
+    np_dtype = np.float16 if dtype == "float16" else np.float32
+    sc_w = _to_np(state_dict["stem_conv.weight"]).astype(np_dtype)
+    weights: dict[str, np.ndarray] = {
+        "vg_dilations": np.asarray(dilations, dtype=np.int32),
+        "vg_lookahead": np.asarray(int(lookahead_frames), dtype=np.int32),
+        "vg_stem_w": np.ascontiguousarray(np.concatenate([sc_w[:, :, 0], sc_w[:, :, 1]], axis=1).T),
+        "vg_stem_b": np.ascontiguousarray(_to_np(state_dict["stem_conv.bias"]).astype(np_dtype)),
+        "vg_stem_ln_w": np.ascontiguousarray(_to_np(state_dict["stem_norm.weight"]).astype(np_dtype)),
+        "vg_stem_ln_b": np.ascontiguousarray(_to_np(state_dict["stem_norm.bias"]).astype(np_dtype)),
+        "vg_out_ln_w": np.ascontiguousarray(_to_np(state_dict["out_norm.weight"]).astype(np_dtype)),
+        "vg_out_ln_b": np.ascontiguousarray(_to_np(state_dict["out_norm.bias"]).astype(np_dtype)),
+        "vg_head_w": np.ascontiguousarray(_to_np(state_dict["head.weight"]).T.astype(np_dtype)),
+        "vg_head_b": np.ascontiguousarray(_to_np(state_dict["head.bias"]).astype(np_dtype)),
+    }
+    for i in range(len(dilations)):
+        p = f"blocks.{i}"
+        weights[f"vg_b{i}_dw_w"] = np.ascontiguousarray(_to_np(state_dict[f"{p}.dwconv.weight"])[:, 0, :].T.astype(np_dtype))
+        weights[f"vg_b{i}_dw_b"] = np.ascontiguousarray(_to_np(state_dict[f"{p}.dwconv.bias"]).astype(np_dtype))
+        weights[f"vg_b{i}_ln_w"] = np.ascontiguousarray(_to_np(state_dict[f"{p}.norm.weight"]).astype(np_dtype))
+        weights[f"vg_b{i}_ln_b"] = np.ascontiguousarray(_to_np(state_dict[f"{p}.norm.bias"]).astype(np_dtype))
+        pw1 = np.ascontiguousarray(_to_np(state_dict[f"{p}.pwconv1.weight"]).T.astype(np.float32))
+        pw2 = np.ascontiguousarray(_to_np(state_dict[f"{p}.pwconv2.weight"]).T.astype(np.float32))
+        if quant in ("q4", "q8"):
+            q1, s1 = _quantize_pw_array(pw1, quant=quant, group=64)
+            q2, s2 = _quantize_pw_array(pw2, quant=quant, group=64)
+            weights[f"vg_b{i}_pw1_w__{quant}"] = q1
+            weights[f"vg_b{i}_pw1_w__sc"] = s1
+            weights[f"vg_b{i}_pw2_w__{quant}"] = q2
+            weights[f"vg_b{i}_pw2_w__sc"] = s2
+        elif quant == "fp16":
+            weights[f"vg_b{i}_pw1_w"] = pw1.astype(np_dtype)
+            weights[f"vg_b{i}_pw2_w"] = pw2.astype(np_dtype)
+        else:
+            raise ValueError(f"Unsupported VocalGate quant mode {quant!r}")
+        weights[f"vg_b{i}_pw1_b"] = np.ascontiguousarray(_to_np(state_dict[f"{p}.pwconv1.bias"]).astype(np_dtype))
+        weights[f"vg_b{i}_pw2_b"] = np.ascontiguousarray(_to_np(state_dict[f"{p}.pwconv2.bias"]).astype(np_dtype))
+        weights[f"vg_b{i}_gamma"] = np.ascontiguousarray(_to_np(state_dict[f"{p}.gamma"]).astype(np_dtype))
+    return weights
+
+
+def _load_vgate_weights_from_path(
+    vocal_gate_path: str | Path,
+    *,
+    dtype: str = "float16",
+    quant: str = "q8",
+) -> dict[str, np.ndarray]:
+    vp = Path(vocal_gate_path)
+    if vp.suffix.lower() == ".npz":
+        with np.load(str(vp), allow_pickle=False) as data:
+            return {k: data[k] for k in data.files if k.startswith("vg_")}
+    if vp.suffix.lower() in (".pt", ".pth"):
+        import torch
+
+        ckpt = torch.load(str(vp), map_location="cpu", weights_only=False)
+        cfg = ckpt.get("config", {}) if isinstance(ckpt, dict) else {}
+        state = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
+        dils = tuple(int(d) for d in cfg.get("dilations", (1, 2, 4, 8, 16)))
+        la = int(cfg.get("lookahead_frames", DEFAULT_LOOKAHEAD))
+        return extract_vgate_weights_from_state_dict(
+            state, dilations=dils, lookahead_frames=la, dtype=dtype, quant=quant
+        )
+    raise ValueError(f"Unsupported VocalGate source {vp.suffix!r}; expected .pt, .pth, or .npz")
+
+
 def _quantize_pw_array(arr: np.ndarray, quant: str, group: int = 64) -> tuple[np.ndarray, np.ndarray]:
     flat = np.ascontiguousarray(arr, dtype=np.float32).reshape(-1)
     n = flat.size
@@ -247,8 +327,10 @@ def export_npz_weights(
     dtype: str = "float16",
     quant: str = "fp16",
     compressed: bool = False,
+    vocal_gate_path: str | Path | None = None,
+    vgate_quant: str = "q8",
 ) -> Path:
-    """Convert an offline .onnx or .pt/.pth student checkpoint into a standalone .npz weight archive.
+    """Convert an offline .onnx, .pt/.pth, or .npz student checkpoint into a standalone .npz weight archive.
 
     quant: "fp16" (~6.50 MiB), "q8" (~3.43 MiB), or "q4" (~1.85 MiB, Q4_g64 on pw1/pw2 matrices).
     """
@@ -256,8 +338,13 @@ def export_npz_weights(
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     suffix = src.suffix.lower()
+    already_quantized = False
 
-    if suffix == ".onnx":
+    if suffix == ".npz":
+        with np.load(str(src), allow_pickle=False) as data:
+            weights = {k: data[k] for k in data.files}
+        already_quantized = any("__q4" in k or "__q8" in k for k in weights if not k.startswith("vg_"))
+    elif suffix == ".onnx":
         weights = extract_weights_from_onnx(src, dtype=dtype)
     elif suffix in (".pt", ".pth"):
         import torch
@@ -276,20 +363,24 @@ def export_npz_weights(
             dtype=dtype,
         )
     else:
-        raise ValueError(f"Unsupported weight source {src.suffix!r}; expected .onnx, .pt, or .pth")
+        raise ValueError(f"Unsupported weight source {src.suffix!r}; expected .onnx, .pt, .pth, or .npz")
 
-    if quant in ("q4", "q8"):
-        packed_weights: dict[str, np.ndarray] = {}
-        for k, v in weights.items():
-            if ("pw1_w" in k or "pw2_w" in k) and v.ndim == 2:
-                q_arr, sc_arr = _quantize_pw_array(v, quant=quant, group=64)
-                packed_weights[f"{k}__{quant}"] = q_arr
-                packed_weights[f"{k}__sc"] = sc_arr
-            else:
-                packed_weights[k] = v
-        weights = packed_weights
-    elif quant != "fp16":
-        raise ValueError(f"Unsupported quant mode {quant!r}; expected 'fp16', 'q8', or 'q4'")
+    if not already_quantized:
+        if quant in ("q4", "q8"):
+            packed_weights: dict[str, np.ndarray] = {}
+            for k, v in weights.items():
+                if not k.startswith("vg_") and ("pw1_w" in k or "pw2_w" in k) and v.ndim == 2:
+                    q_arr, sc_arr = _quantize_pw_array(v, quant=quant, group=64)
+                    packed_weights[f"{k}__{quant}"] = q_arr
+                    packed_weights[f"{k}__sc"] = sc_arr
+                else:
+                    packed_weights[k] = v
+            weights = packed_weights
+        elif quant != "fp16":
+            raise ValueError(f"Unsupported quant mode {quant!r}; expected 'fp16', 'q8', or 'q4'")
+
+    if vocal_gate_path is not None:
+        weights.update(_load_vgate_weights_from_path(vocal_gate_path, dtype=dtype, quant=vgate_quant))
 
     if compressed:
         np.savez_compressed(str(out), **weights)
@@ -303,6 +394,8 @@ def export_ls2d_weights(
     out_path: str | Path,
     *,
     quant: str = "fp16",
+    vocal_gate_path: str | Path | None = None,
+    vgate_quant: str = "q8",
 ) -> Path:
     """Pack CausalConvNeXt weights (.onnx, .pt, or .npz) into compact .ls2d binary for SIMD128 WASM.
 
@@ -395,6 +488,50 @@ def export_ls2d_weights(
     _write_f16(d["v15_w"]); _write_f16(d["v15_b"])
     _write_f16(d["r9_w"]); _write_f16(d["r9_b"])
     _write_f16(d["mc_w"]); _write_f16(d["mc_b"])
+
+    if vocal_gate_path is not None:
+        d = {**d, **_load_vgate_weights_from_path(vocal_gate_path, dtype="float16", quant=vgate_quant)}
+
+    if "vg_dilations" in d:
+        vg_dils = [int(x) for x in np.asarray(d["vg_dilations"]).reshape(-1).tolist()]
+        vg_nb = len(vg_dils)
+        vg_c = int(np.asarray(d["vg_stem_b"]).shape[0])
+        vg_h = int(np.asarray(d["vg_b0_pw1_b"]).shape[0])
+        vg_la = int(np.asarray(d["vg_lookahead"]).item()) if "vg_lookahead" in d else DEFAULT_LOOKAHEAD
+        if vgate_quant not in qmap:
+            raise ValueError(f"Unsupported VocalGate quant mode {vgate_quant!r}")
+        vg_qm = qmap[vgate_quant]
+
+        def _write_vg_pw(key: str, shape: tuple[int, int]) -> None:
+            if vg_qm == 1 and f"{key}__q4" in d and f"{key}__sc" in d:
+                buf.extend(np.ascontiguousarray(d[f"{key}__sc"], dtype="<f2").tobytes())
+                buf.extend(np.ascontiguousarray(d[f"{key}__q4"], dtype=np.uint8).tobytes())
+                return
+            if vg_qm == 2 and f"{key}__q8" in d and f"{key}__sc" in d:
+                buf.extend(np.ascontiguousarray(d[f"{key}__sc"], dtype="<f2").tobytes())
+                buf.extend(np.ascontiguousarray(d[f"{key}__q8"], dtype=np.int8).tobytes())
+                return
+            arr = _dequantize_pw_array(d, key, shape)
+            if vg_qm == 0:
+                _write_f16(arr)
+                return
+            q_arr, sc_arr = _quantize_pw_array(arr, quant=vgate_quant, group=64)
+            buf.extend(sc_arr.tobytes())
+            buf.extend(q_arr.tobytes())
+
+        buf += b"VGAT"
+        buf += struct.pack("<6I", 1, vg_nb, vg_c, vg_h, vg_la, vg_qm)
+        buf += struct.pack(f"<{vg_nb}I", *vg_dils)
+        _write_f16(d["vg_stem_w"]); _write_f16(d["vg_stem_b"]); _write_f16(d["vg_stem_ln_w"]); _write_f16(d["vg_stem_ln_b"])
+        for b in range(vg_nb):
+            _write_f16(d[f"vg_b{b}_dw_w"]); _write_f16(d[f"vg_b{b}_dw_b"])
+            _write_f16(d[f"vg_b{b}_ln_w"]); _write_f16(d[f"vg_b{b}_ln_b"])
+            _write_vg_pw(f"vg_b{b}_pw1_w", (vg_c, vg_h)); _write_f16(d[f"vg_b{b}_pw1_b"])
+            _write_vg_pw(f"vg_b{b}_pw2_w", (vg_h, vg_c)); _write_f16(d[f"vg_b{b}_pw2_b"])
+            _write_f16(d[f"vg_b{b}_gamma"])
+        _write_f16(d["vg_out_ln_w"]); _write_f16(d["vg_out_ln_b"])
+        _write_f16(d["vg_head_w"]); _write_f16(d["vg_head_b"])
+
     out.write_bytes(buf)
     return out
 
@@ -445,6 +582,39 @@ class NumpyLipSyncModel:
         self.r9_b = np.ascontiguousarray(weights["r9_b"], dtype=np.float32)
         self.mc_w = np.ascontiguousarray(weights["mc_w"], dtype=np.float32)
         self.mc_b = np.ascontiguousarray(weights["mc_b"], dtype=np.float32)
+
+        self.has_vocal_gate: bool = "vg_dilations" in weights
+        if self.has_vocal_gate:
+            self.vg_dilations = tuple(int(d) for d in np.asarray(weights["vg_dilations"]).reshape(-1))
+            vg_la_arr = weights.get("vg_lookahead")
+            self.vg_lookahead = int(np.asarray(vg_la_arr).item()) if vg_la_arr is not None else DEFAULT_LOOKAHEAD
+            self.vg_stem_w = np.ascontiguousarray(weights["vg_stem_w"], dtype=np.float32)
+            self.vg_stem_b = np.ascontiguousarray(weights["vg_stem_b"], dtype=np.float32)
+            self.vg_stem_ln_w = np.ascontiguousarray(weights["vg_stem_ln_w"], dtype=np.float32)
+            self.vg_stem_ln_b = np.ascontiguousarray(weights["vg_stem_ln_b"], dtype=np.float32)
+            vg_c = int(self.vg_stem_b.shape[0])
+            self.vg_blocks: list[tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+            for i, d in enumerate(self.vg_dilations):
+                pw1_b = np.ascontiguousarray(weights[f"vg_b{i}_pw1_b"], dtype=np.float32)
+                vg_h = int(pw1_b.shape[0])
+                self.vg_blocks.append(
+                    (
+                        d,
+                        np.ascontiguousarray(weights[f"vg_b{i}_dw_w"], dtype=np.float32),
+                        np.ascontiguousarray(weights[f"vg_b{i}_dw_b"], dtype=np.float32),
+                        np.ascontiguousarray(weights[f"vg_b{i}_ln_w"], dtype=np.float32),
+                        np.ascontiguousarray(weights[f"vg_b{i}_ln_b"], dtype=np.float32),
+                        _dequantize_pw_array(weights, f"vg_b{i}_pw1_w", (vg_c, vg_h)),
+                        pw1_b,
+                        _dequantize_pw_array(weights, f"vg_b{i}_pw2_w", (vg_h, vg_c)),
+                        np.ascontiguousarray(weights[f"vg_b{i}_pw2_b"], dtype=np.float32),
+                        np.ascontiguousarray(weights[f"vg_b{i}_gamma"], dtype=np.float32),
+                    )
+                )
+            self.vg_out_ln_w = np.ascontiguousarray(weights["vg_out_ln_w"], dtype=np.float32)
+            self.vg_out_ln_b = np.ascontiguousarray(weights["vg_out_ln_b"], dtype=np.float32)
+            self.vg_head_w = np.ascontiguousarray(weights["vg_head_w"], dtype=np.float32)
+            self.vg_head_b = np.ascontiguousarray(weights["vg_head_b"], dtype=np.float32)
 
     @classmethod
     def from_npz(cls, path: str | Path) -> NumpyLipSyncModel:
@@ -509,6 +679,47 @@ class NumpyLipSyncModel:
         r9_logits = (feat @ self.r9_w + self.r9_b).astype(np.float32, copy=False)
         mouth_curves = _sigmoid_f32(feat @ self.mc_w + self.mc_b).astype(np.float32, copy=False)
         return v15_logits, r9_logits, mouth_curves
+
+    def forward_vocal_gate(self, raw_mel: np.ndarray) -> np.ndarray | None:
+        """Run optional causal VocalGate on raw fixed-norm [T_10ms, 80] Log-Mel -> 50 Hz vocal probs."""
+        if not self.has_vocal_gate:
+            return None
+        arr = np.asarray(raw_mel, dtype=np.float32)
+        if arr.ndim == 3:
+            arr = arr[0]
+        if arr.ndim != 2 or arr.shape[1] != N_MELS:
+            raise ValueError(f"Expected Mel shape [T, {N_MELS}], got {arr.shape}")
+        if arr.shape[0] < 2:
+            return np.zeros((0,), dtype=np.float32)
+
+        la = self.vg_lookahead
+        padded = np.pad(arr, ((0, la * 2), (0, 0)), mode="constant") if la > 0 else arr
+        t_even = (padded.shape[0] // 2) * 2
+        if t_even <= la * 2:
+            return np.zeros((0,), dtype=np.float32)
+
+        pair = np.ascontiguousarray(padded[:t_even].reshape(t_even // 2, N_MELS * 2))
+        x = pair @ self.vg_stem_w + self.vg_stem_b
+        x = _gelu_f32(_layer_norm_f32(x, self.vg_stem_ln_w, self.vg_stem_ln_b))
+
+        t_steps = x.shape[0]
+        for dilation, dw_w, dw_b, ln_w, ln_b, pw1_w, pw1_b, pw2_w, pw2_b, gamma in self.vg_blocks:
+            k_len = dw_w.shape[0]
+            pad_left = (k_len - 1) * dilation
+            xp = np.pad(x, ((pad_left, 0), (0, 0)), mode="constant")
+            h = xp[0:t_steps] * dw_w[0]
+            for j in range(1, k_len):
+                off = j * dilation
+                h += xp[off : off + t_steps] * dw_w[j]
+            h += dw_b
+            h = _layer_norm_f32(h, ln_w, ln_b)
+            h = _gelu_f32(h @ pw1_w + pw1_b)
+            h = h @ pw2_w + pw2_b
+            x = x + h * gamma
+
+        feat = _layer_norm_f32(x[la:] if la > 0 else x, self.vg_out_ln_w, self.vg_out_ln_b)
+        logits = (feat @ self.vg_head_w + self.vg_head_b).reshape(-1)
+        return _sigmoid_f32(logits).astype(np.float32, copy=False)
 
     def __call__(self, mel: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return self.forward(mel)
@@ -695,12 +906,19 @@ def analyze_audio_np(
     v15_probs = _softmax(v15_adj).astype(np.float32)
     r9_probs = _softmax(r9_adj).astype(np.float32)
     rms_aligned = rms_db[:n_frames] if rms_db.size > 0 else None
+    vg_closed = None
+    if denoise != "off" and model.has_vocal_gate:
+        raw_mel = robust.raw_mel if robust.raw_mel is not None else robust.mel
+        vg_probs = model.forward_vocal_gate(raw_mel)
+        if vg_probs is not None:
+            vg_closed = compute_vocal_gate_closed(vg_probs[:n_frames])
     cues = decode_cues(
         r9_probs,
         switch_penalty=switch_penalty,
         min_duration_ms=min_duration_ms,
         audio_rms_db=rms_aligned,
         hard_non_speech=hard_aligned,
+        vocal_gate_closed=vg_closed,
         denoise_strength=robust.denoise_strength,
         total_duration=dur,
     )
@@ -710,6 +928,7 @@ def analyze_audio_np(
         min_duration_ms=min_duration_ms,
         audio_rms_db=rms_aligned,
         hard_non_speech=hard_aligned,
+        vocal_gate_closed=vg_closed,
         denoise_strength=robust.denoise_strength,
         total_duration=dur,
     )

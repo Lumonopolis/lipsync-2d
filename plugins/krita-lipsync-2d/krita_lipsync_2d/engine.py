@@ -38,6 +38,13 @@ ANIME_CANONICAL_RHUBARB: tuple[str, ...] = ("X", "D", "B", "F", "C", "E")
 ANIME_VOWEL_TO_RHUBARB: dict[str, str] = {"N": "X", "a": "D", "i": "B", "u": "F", "e": "C", "o": "E"}
 DEFAULT_SWITCH_PENALTY: float = 0.8
 _RHUBARB_OPEN_VOWELS: tuple[int, ...] = (3, 4, 5, 6, 8)
+VOCAL_GATE_ENTER: float = 0.18
+VOCAL_GATE_EXIT: float = 0.75
+VOCAL_GATE_SMOOTH_FRAMES: int = 5
+VOCAL_GATE_HANGOVER_FRAMES: int = 5
+VOCAL_GATE_MIN_ACTIVE_FRAMES: int = 7
+VOCAL_GATE_MAX_BACKTRACK_FRAMES: int = 8
+VOCAL_GATE_PRE_OPEN_FRAMES: int = 2
 _GUID_PCM = b"\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
 _GUID_IEEE_FLOAT = b"\x03\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
 
@@ -187,6 +194,17 @@ def _load_native_lib() -> ctypes.CDLL | None:
             lib.ls2d_model_set_block.restype = ctypes.c_int
             lib.ls2d_model_forward.argtypes = [ctypes.c_void_p, c_f_p, ctypes.c_int, c_f_p, c_f_p, c_f_p]
             lib.ls2d_model_forward.restype = ctypes.c_int
+            if hasattr(lib, "ls2d_vgate_create"):
+                lib.ls2d_vgate_create.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, c_i_p]
+                lib.ls2d_vgate_create.restype = ctypes.c_void_p
+                lib.ls2d_vgate_destroy.argtypes = [ctypes.c_void_p]
+                lib.ls2d_vgate_destroy.restype = None
+                lib.ls2d_vgate_set_stem_and_head.argtypes = [ctypes.c_void_p] + [c_f_p] * 8
+                lib.ls2d_vgate_set_stem_and_head.restype = ctypes.c_int
+                lib.ls2d_vgate_set_block.argtypes = [ctypes.c_void_p, ctypes.c_int] + [c_f_p] * 9
+                lib.ls2d_vgate_set_block.restype = ctypes.c_int
+                lib.ls2d_vgate_forward.argtypes = [ctypes.c_void_p, c_f_p, ctypes.c_int, c_f_p]
+                lib.ls2d_vgate_forward.restype = ctypes.c_int
             lib.ls2d_stft_power_512.argtypes = [c_f_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, c_f_p, c_f_p]
             lib.ls2d_stft_power_512.restype = ctypes.c_int
             lib.ls2d_resample_kaiser.argtypes = [c_f_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, c_f_p, ctypes.c_int]
@@ -208,6 +226,7 @@ class NativeLipSyncEngine:
     def __init__(self, lib: ctypes.CDLL, weights_path: Path) -> None:
         self._lib = lib
         self._handle: int | None = None
+        self._vg_handle: int | None = None
 
         raw_arrays: dict[str, tuple[str, tuple[int, ...], bytes]] = {}
         with zipfile.ZipFile(weights_path, "r") as zf:
@@ -323,11 +342,57 @@ class NativeLipSyncEngine:
                 b_bufs = [_as_f32_buf(k, shp) for k, shp in b_specs]
                 if self._lib.ls2d_model_set_block(self._handle, i, *(_arr_ptr_f(b) for b in b_bufs)) != 0:
                     raise RuntimeError(f"Failed to initialize block {i}")
+
+            if "vg_dilations" in raw_arrays and hasattr(self._lib, "ls2d_vgate_create"):
+                vg_dils = _as_i32("vg_dilations")
+                vg_la = _as_i32("vg_lookahead")[0] if "vg_lookahead" in raw_arrays else 2
+                vg_c = int(raw_arrays["vg_stem_b"][1][0])
+                vg_h = int(raw_arrays["vg_b0_pw1_b"][1][0])
+                c_vg_dils = (ctypes.c_int * len(vg_dils))(*vg_dils)
+                vg_hnd = self._lib.ls2d_vgate_create(len(vg_dils), vg_c, vg_h, int(vg_la), c_vg_dils)
+                if not vg_hnd:
+                    raise RuntimeError("Failed to allocate native VocalGate")
+                self._vg_handle = int(vg_hnd)
+                vg_stem_specs = (
+                    ("vg_stem_w", (160, vg_c)),
+                    ("vg_stem_b", (vg_c,)),
+                    ("vg_stem_ln_w", (vg_c,)),
+                    ("vg_stem_ln_b", (vg_c,)),
+                    ("vg_out_ln_w", (vg_c,)),
+                    ("vg_out_ln_b", (vg_c,)),
+                    ("vg_head_w", (vg_c, 1)),
+                    ("vg_head_b", (1,)),
+                )
+                vg_stem_bufs = [_as_f32_buf(k, shp) for k, shp in vg_stem_specs]
+                if self._lib.ls2d_vgate_set_stem_and_head(self._vg_handle, *(_arr_ptr_f(b) for b in vg_stem_bufs)) != 0:
+                    raise RuntimeError("Failed to initialize VocalGate stem/head")
+                for i in range(len(vg_dils)):
+                    vg_b_specs = (
+                        (f"vg_b{i}_dw_w", (5, vg_c)),
+                        (f"vg_b{i}_dw_b", (vg_c,)),
+                        (f"vg_b{i}_ln_w", (vg_c,)),
+                        (f"vg_b{i}_ln_b", (vg_c,)),
+                        (f"vg_b{i}_pw1_w", (vg_c, vg_h)),
+                        (f"vg_b{i}_pw1_b", (vg_h,)),
+                        (f"vg_b{i}_pw2_w", (vg_h, vg_c)),
+                        (f"vg_b{i}_pw2_b", (vg_c,)),
+                        (f"vg_b{i}_gamma", (vg_c,)),
+                    )
+                    vg_b_bufs = [_as_f32_buf(k, shp) for k, shp in vg_b_specs]
+                    if self._lib.ls2d_vgate_set_block(self._vg_handle, i, *(_arr_ptr_f(b) for b in vg_b_bufs)) != 0:
+                        raise RuntimeError(f"Failed to initialize VocalGate block {i}")
         except Exception:
             self.close()
             raise
 
+    @property
+    def has_vocal_gate(self) -> bool:
+        return self._vg_handle is not None
+
     def close(self) -> None:
+        if self._vg_handle:
+            self._lib.ls2d_vgate_destroy(self._vg_handle)
+            self._vg_handle = None
         if self._handle:
             self._lib.ls2d_model_destroy(self._handle)
             self._handle = None
@@ -371,6 +436,19 @@ class NativeLipSyncEngine:
         del r9[n_out * 9 :]
         del mc[n_out * 3 :]
         return v15, r9, mc, int(n_out)
+
+    def forward_vgate(self, raw_mel_flat: array, t_10ms: int) -> tuple[array, int]:
+        if not self._vg_handle or t_10ms < 2:
+            return array("f"), 0
+        max_out = max(1, (t_10ms + 4) // 2)
+        probs = array("f", [0.0]) * max_out
+        n_out = self._lib.ls2d_vgate_forward(
+            self._vg_handle, _arr_ptr_f(raw_mel_flat), int(t_10ms), _arr_ptr_f(probs)
+        )
+        if n_out < 0:
+            raise RuntimeError("Native VocalGate forward pass failed")
+        del probs[n_out:]
+        return probs, int(n_out)
 
 
 def _find_ffmpeg() -> str | None:
@@ -554,6 +632,95 @@ def _normalize_rms(wav: array) -> array:
     return array("f", (max(-1.0, min(1.0, x * gain)) for x in clean))
 
 
+def _compute_vocal_gate_closed_stdlib(
+    vocal_probs: array | list[float],
+    n_frames: int,
+    *,
+    enter: float = VOCAL_GATE_ENTER,
+    exit_prob: float = VOCAL_GATE_EXIT,
+    smooth_frames: int = VOCAL_GATE_SMOOTH_FRAMES,
+    hangover_frames: int = VOCAL_GATE_HANGOVER_FRAMES,
+    min_active_frames: int = VOCAL_GATE_MIN_ACTIVE_FRAMES,
+    max_backtrack_frames: int = VOCAL_GATE_MAX_BACKTRACK_FRAMES,
+    pre_open_frames: int = VOCAL_GATE_PRE_OPEN_FRAMES,
+) -> list[bool]:
+    t_len = min(n_frames, len(vocal_probs))
+    if t_len <= 0:
+        return []
+    if smooth_frames > 1:
+        pv_s = [0.0] * t_len
+        inv_w = 1.0 / float(smooth_frames)
+        for i in range(t_len):
+            acc = 0.0
+            for k in range(smooth_frames):
+                idx = i - k if i >= k else 0
+                acc += float(vocal_probs[idx])
+            pv_s[i] = acc * inv_w
+    else:
+        pv_s = [float(vocal_probs[i]) for i in range(t_len)]
+
+    closed = [False] * t_len
+    in_bgm = True
+    hang = 0
+    for i in range(t_len):
+        p_raw = float(vocal_probs[i])
+        p_sm = pv_s[i]
+        if in_bgm:
+            if p_raw >= exit_prob or p_sm >= exit_prob:
+                in_bgm = False
+                hang = hangover_frames
+        else:
+            if p_raw >= enter or p_sm >= enter:
+                hang = hangover_frames
+            elif hang > 0:
+                hang -= 1
+            else:
+                in_bgm = True
+        closed[i] = in_bgm
+
+    if min_active_frames > 1:
+        i = 0
+        while i < t_len:
+            if not closed[i]:
+                j = i
+                raw_hits = 0
+                while j < t_len and not closed[j]:
+                    if float(vocal_probs[j]) >= enter:
+                        raw_hits += 1
+                    j += 1
+                if raw_hits < min_active_frames:
+                    for k in range(i, j):
+                        closed[k] = True
+                i = j
+            else:
+                i += 1
+
+    if max_backtrack_frames > 0 or pre_open_frames > 0:
+        i = 0
+        while i < t_len:
+            if not closed[i]:
+                k = i - 1
+                steps = 0
+                while (
+                    k >= 0
+                    and closed[k]
+                    and steps < max_backtrack_frames
+                    and (float(vocal_probs[k]) >= enter or pv_s[k] >= enter)
+                ):
+                    closed[k] = False
+                    k -= 1
+                    steps += 1
+                for _ in range(pre_open_frames):
+                    if k >= 0 and closed[k]:
+                        closed[k] = False
+                        k -= 1
+                while i < t_len and not closed[i]:
+                    i += 1
+            else:
+                i += 1
+    return closed
+
+
 def _decode_cues_stdlib(
     logits: array,
     n_frames: int,
@@ -563,6 +730,7 @@ def _decode_cues_stdlib(
     soft_ns: list[bool],
     denoise_strength: float,
     total_duration: float,
+    vocal_gate_closed: list[bool] | None = None,
     switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
     anime: bool = False,
@@ -612,6 +780,10 @@ def _decode_cues_stdlib(
     if denoise_strength > 0.1:
         for t in range(min(n_frames, len(hard_ns))):
             if hard_ns[t]:
+                eff_rms[t] = -80.0
+    if vocal_gate_closed is not None:
+        for t in range(min(n_frames, len(vocal_gate_closed))):
+            if vocal_gate_closed[t]:
                 eff_rms[t] = -80.0
 
     eff_switch = switch_penalty
@@ -909,6 +1081,21 @@ def analyze_wav_native(
             idx += 1
 
     v15, r9, _mc, n_out = engine.forward(mel_flat, n_t)
+    vg_closed: list[bool] | None = None
+    if denoise != "off" and engine.has_vocal_gate and n_out > 0:
+        if strength > 0.01:
+            raw_mel_flat = array("f", [0.0]) * (n_t * N_MELS)
+            ridx = 0
+            for t in range(n_t):
+                rrow = raw_mel[t]
+                for b in range(N_MELS):
+                    raw_mel_flat[ridx] = (math.log(max(rrow[b], 0.0) + LOG_EPS) - DEFAULT_MEL_MEAN) * inv_std
+                    ridx += 1
+        else:
+            raw_mel_flat = mel_flat
+        vg_probs, n_vg = engine.forward_vgate(raw_mel_flat, n_t)
+        if n_vg > 0:
+            vg_closed = _compute_vocal_gate_closed_stdlib(vg_probs, n_out)
     cues = _decode_cues_stdlib(
         v15 if anime else r9,
         n_out,
@@ -917,6 +1104,7 @@ def analyze_wav_native(
         soft_ns=soft_ns,
         denoise_strength=strength,
         total_duration=duration,
+        vocal_gate_closed=vg_closed,
         switch_penalty=switch_penalty,
         min_duration_ms=min_duration_ms,
         anime=anime,

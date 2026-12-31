@@ -18,6 +18,7 @@
 #define HIDDEN 576
 #define KERNEL_SIZE 5
 #define N_BLOCKS 10
+#define VG_MAX_BLOCKS 8
 #define N_V15 15
 #define N_R9 9
 #define N_MC 3
@@ -155,6 +156,34 @@ typedef struct {
 
 static ModelState g_m;
 static int g_loaded = 0;
+
+typedef struct {
+    int n_blocks;
+    int channels;
+    int hidden;
+    int lookahead;
+    int dilations[VG_MAX_BLOCKS];
+    float *stem_wt;
+    float *stem_b;
+    float *stem_ln_w;
+    float *stem_ln_b;
+    float *dw_w[VG_MAX_BLOCKS];
+    float *dw_b[VG_MAX_BLOCKS];
+    float *ln_w[VG_MAX_BLOCKS];
+    float *ln_b[VG_MAX_BLOCKS];
+    float *pw1_wt[VG_MAX_BLOCKS];
+    float *pw1_b[VG_MAX_BLOCKS];
+    float *pw2_wt[VG_MAX_BLOCKS];
+    float *pw2_b[VG_MAX_BLOCKS];
+    float *gamma[VG_MAX_BLOCKS];
+    float *out_ln_w;
+    float *out_ln_b;
+    float *head_wt;
+    float *head_b;
+} VGateState;
+
+static VGateState g_vg;
+static int g_vg_loaded = 0;
 
 #if defined(__wasm_simd128__)
 static inline float hsum4(v128_t v) {
@@ -563,6 +592,7 @@ int32_t ls2d_load_ls2d(uint32_t src_ptr, uint32_t byte_len) {
 
     g_heap_base = (((uintptr_t)src_ptr + byte_len) + 15u) & ~(uintptr_t)15u;
     g_heap_ptr = g_heap_base;
+    g_vg_loaded = 0;
 
     g_m.n_blocks = (int)n_blocks;
     g_m.lookahead = (int)lookahead;
@@ -597,6 +627,50 @@ int32_t ls2d_load_ls2d(uint32_t src_ptr, uint32_t byte_len) {
     read_fp16_vec(&p, &g_m.r9_b, N_R9);
     read_fp16_mat_transposed(&p, &g_m.mc_wt, CHANNELS, N_MC);
     read_fp16_vec(&p, &g_m.mc_b, N_MC);
+
+    /* Optional trailing VGAT chunk for standalone causal VocalGate */
+    if ((size_t)(p - raw) + 28u <= (size_t)byte_len &&
+        p[0] == 'V' && p[1] == 'G' && p[2] == 'A' && p[3] == 'T') {
+        uint32_t vg_ver = read_u32(p + 4);
+        uint32_t vg_nb = read_u32(p + 8);
+        uint32_t vg_c = read_u32(p + 12);
+        uint32_t vg_h = read_u32(p + 16);
+        uint32_t vg_la = read_u32(p + 20);
+        uint32_t vg_qm = read_u32(p + 24);
+        if (vg_ver != 1 || vg_nb == 0 || vg_nb > VG_MAX_BLOCKS ||
+            vg_c == 0 || (vg_c & 7u) != 0 || vg_h == 0 || (vg_h & 7u) != 0) {
+            return -4;
+        }
+        p += 28;
+        g_vg.n_blocks = (int)vg_nb;
+        g_vg.channels = (int)vg_c;
+        g_vg.hidden = (int)vg_h;
+        g_vg.lookahead = (int)vg_la;
+        for (int b = 0; b < g_vg.n_blocks; ++b) {
+            g_vg.dilations[b] = (int)read_u32(p);
+            p += 4;
+        }
+        read_fp16_mat_transposed(&p, &g_vg.stem_wt, 160, g_vg.channels);
+        read_fp16_vec(&p, &g_vg.stem_b, (size_t)g_vg.channels);
+        read_fp16_vec(&p, &g_vg.stem_ln_w, (size_t)g_vg.channels);
+        read_fp16_vec(&p, &g_vg.stem_ln_b, (size_t)g_vg.channels);
+        for (int b = 0; b < g_vg.n_blocks; ++b) {
+            read_fp16_vec(&p, &g_vg.dw_w[b], (size_t)KERNEL_SIZE * (size_t)g_vg.channels);
+            read_fp16_vec(&p, &g_vg.dw_b[b], (size_t)g_vg.channels);
+            read_fp16_vec(&p, &g_vg.ln_w[b], (size_t)g_vg.channels);
+            read_fp16_vec(&p, &g_vg.ln_b[b], (size_t)g_vg.channels);
+            read_pw_mat_transposed(&p, &g_vg.pw1_wt[b], g_vg.channels, g_vg.hidden, (int)vg_qm);
+            read_fp16_vec(&p, &g_vg.pw1_b[b], (size_t)g_vg.hidden);
+            read_pw_mat_transposed(&p, &g_vg.pw2_wt[b], g_vg.hidden, g_vg.channels, (int)vg_qm);
+            read_fp16_vec(&p, &g_vg.pw2_b[b], (size_t)g_vg.channels);
+            read_fp16_vec(&p, &g_vg.gamma[b], (size_t)g_vg.channels);
+        }
+        read_fp16_vec(&p, &g_vg.out_ln_w, (size_t)g_vg.channels);
+        read_fp16_vec(&p, &g_vg.out_ln_b, (size_t)g_vg.channels);
+        read_fp16_mat_transposed(&p, &g_vg.head_wt, g_vg.channels, 1);
+        read_fp16_vec(&p, &g_vg.head_b, 1);
+        g_vg_loaded = 1;
+    }
 
     for (int b = 0; b < N_BLOCKS; ++b) {
         int rlen = (KERNEL_SIZE - 1) * g_m.dilations[b] + 1;
@@ -703,6 +777,99 @@ int32_t ls2d_forward_offline(
     gemm_nt_bias_simd(feat, g_m.mc_wt, g_m.mc_b, mc_out, T_out, N_MC, CHANNELS);
     for (int i = 0; i < T_out * N_MC; ++i) {
         mc_out[i] = 1.0f / (1.0f + fast_expf(-mc_out[i]));
+    }
+    return T_out;
+}
+
+__attribute__((export_name("ls2d_has_vgate")))
+int32_t ls2d_has_vgate(void) {
+    return g_vg_loaded;
+}
+
+__attribute__((export_name("ls2d_vgate_offline")))
+int32_t ls2d_vgate_offline(
+    uint32_t raw_mel_ptr,
+    int32_t t10,
+    uint32_t probs_out_ptr,
+    uint32_t scratch_ptr
+) {
+    if (!g_vg_loaded || t10 < 2) return -1;
+    int la = g_vg.lookahead;
+    int C = g_vg.channels;
+    int H = g_vg.hidden;
+    int T_out = t10 / 2;
+    int T = T_out + la;
+    const float *mel = (const float *)(uintptr_t)raw_mel_ptr;
+    float *out = (float *)(uintptr_t)probs_out_ptr;
+
+    uintptr_t sp = ((uintptr_t)scratch_ptr + 15u) & ~(uintptr_t)15u;
+    float *mel_pad = (float *)sp; sp += (size_t)T * 160 * sizeof(float);
+    float *x = (float *)sp;       sp += (size_t)T * (size_t)C * sizeof(float);
+    float *y = (float *)sp;       sp += (size_t)T * (size_t)C * sizeof(float);
+    float *h = (float *)sp;       sp += (size_t)T * (size_t)H * sizeof(float);
+
+    mem_copy(mel_pad, mel, (size_t)T_out * 160 * sizeof(float));
+    if (la > 0) {
+        mem_zero(mel_pad + (size_t)T_out * 160, (size_t)la * 160 * sizeof(float));
+    }
+
+    gemm_nt_bias_simd(mel_pad, g_vg.stem_wt, g_vg.stem_b, x, T, C, 160);
+    layer_norm_inplace(x, g_vg.stem_ln_w, g_vg.stem_ln_b, T, C);
+    gelu_inplace(x, (size_t)T * (size_t)C);
+
+    for (int b = 0; b < g_vg.n_blocks; ++b) {
+        int d = g_vg.dilations[b];
+        const float *dw = g_vg.dw_w[b];
+        const float *db = g_vg.dw_b[b];
+        for (int t = 0; t < T; ++t) {
+            float *y_row = y + (size_t)t * (size_t)C;
+            mem_copy(y_row, db, (size_t)C * sizeof(float));
+            for (int k = 0; k < KERNEL_SIZE; ++k) {
+                int src_t = t - (KERNEL_SIZE - 1 - k) * d;
+                if (src_t < 0) continue;
+                const float *x_row = x + (size_t)src_t * (size_t)C;
+                const float *wk = dw + (size_t)k * (size_t)C;
+#if defined(__wasm_simd128__)
+                for (int c = 0; c < C; c += 4) {
+                    v128_t vy = wasm_v128_load(y_row + c);
+                    v128_t vx = wasm_v128_load(x_row + c);
+                    v128_t vw = wasm_v128_load(wk + c);
+                    wasm_v128_store(y_row + c, wasm_f32x4_add(vy, wasm_f32x4_mul(vx, vw)));
+                }
+#else
+                for (int c = 0; c < C; ++c) y_row[c] += x_row[c] * wk[c];
+#endif
+            }
+        }
+        layer_norm_inplace(y, g_vg.ln_w[b], g_vg.ln_b[b], T, C);
+        gemm_nt_bias_simd(y, g_vg.pw1_wt[b], g_vg.pw1_b[b], h, T, H, C);
+        gelu_inplace(h, (size_t)T * (size_t)H);
+        gemm_nt_bias_simd(h, g_vg.pw2_wt[b], g_vg.pw2_b[b], y, T, C, H);
+        const float *gm = g_vg.gamma[b];
+        for (int t = 0; t < T; ++t) {
+            float *xr = x + (size_t)t * (size_t)C;
+            const float *yr = y + (size_t)t * (size_t)C;
+#if defined(__wasm_simd128__)
+            for (int c = 0; c < C; c += 4) {
+                v128_t vx = wasm_v128_load(xr + c);
+                v128_t vy = wasm_v128_load(yr + c);
+                v128_t vg = wasm_v128_load(gm + c);
+                wasm_v128_store(xr + c, wasm_f32x4_add(vx, wasm_f32x4_mul(vy, vg)));
+            }
+#else
+            for (int c = 0; c < C; ++c) xr[c] += yr[c] * gm[c];
+#endif
+        }
+    }
+
+    float *feat = x + (size_t)la * (size_t)C;
+    layer_norm_inplace(feat, g_vg.out_ln_w, g_vg.out_ln_b, T_out, C);
+    gemm_nt_bias_simd(feat, g_vg.head_wt, g_vg.head_b, out, T_out, 1, C);
+    for (int i = 0; i < T_out; ++i) {
+        float v = out[i];
+        if (v < -60.0f) v = -60.0f;
+        if (v > 60.0f) v = 60.0f;
+        out[i] = 1.0f / (1.0f + fast_expf(-v));
     }
     return T_out;
 }

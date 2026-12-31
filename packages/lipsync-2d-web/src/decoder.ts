@@ -10,6 +10,131 @@ import {
   type RhubarbShape,
 } from "./constants.js";
 
+export const VOCAL_GATE_ENTER = 0.18;
+export const VOCAL_GATE_EXIT = 0.75;
+export const VOCAL_GATE_SMOOTH_FRAMES = 5;
+export const VOCAL_GATE_HANGOVER_FRAMES = 5;
+export const VOCAL_GATE_MIN_ACTIVE_FRAMES = 7;
+export const VOCAL_GATE_MAX_BACKTRACK_FRAMES = 8;
+export const VOCAL_GATE_PRE_OPEN_FRAMES = 2;
+
+export interface VocalGateOptions {
+  enter?: number;
+  exitProb?: number;
+  smoothFrames?: number;
+  hangoverFrames?: number;
+  minActiveFrames?: number;
+  maxBacktrackFrames?: number;
+  preOpenFrames?: number;
+}
+
+/**
+ * Causal hysteresis + hangover + brief-blip vocal-activity gate matching Python `compute_vocal_gate_closed`.
+ * Returns a Uint8Array where 1 = non-vocal / BGM closed, 0 = vocal active.
+ */
+export function computeVocalGateClosed(
+  vocalProbs: Float32Array,
+  options: VocalGateOptions = {},
+): Uint8Array {
+  const tLen = vocalProbs.length;
+  const closed = new Uint8Array(tLen);
+  if (tLen === 0) return closed;
+
+  const enter = options.enter ?? VOCAL_GATE_ENTER;
+  const exitProb = options.exitProb ?? VOCAL_GATE_EXIT;
+  const smoothFrames = options.smoothFrames ?? VOCAL_GATE_SMOOTH_FRAMES;
+  const hangoverFrames = options.hangoverFrames ?? VOCAL_GATE_HANGOVER_FRAMES;
+  const minActiveFrames = options.minActiveFrames ?? VOCAL_GATE_MIN_ACTIVE_FRAMES;
+  const maxBacktrackFrames = options.maxBacktrackFrames ?? VOCAL_GATE_MAX_BACKTRACK_FRAMES;
+  const preOpenFrames = options.preOpenFrames ?? VOCAL_GATE_PRE_OPEN_FRAMES;
+
+  let pvS: Float32Array;
+  if (smoothFrames > 1) {
+    pvS = new Float32Array(tLen);
+    const invW = 1.0 / smoothFrames;
+    for (let i = 0; i < tLen; i++) {
+      let acc = 0;
+      for (let k = 0; k < smoothFrames; k++) {
+        const idx = i >= k ? i - k : 0;
+        acc += vocalProbs[idx]!;
+      }
+      pvS[i] = acc * invW;
+    }
+  } else {
+    pvS = vocalProbs;
+  }
+
+  let inBgm = true;
+  let hang = 0;
+  for (let i = 0; i < tLen; i++) {
+    const pRaw = vocalProbs[i]!;
+    const pSm = pvS[i]!;
+    if (inBgm) {
+      if (pRaw >= exitProb || pSm >= exitProb) {
+        inBgm = false;
+        hang = hangoverFrames;
+      }
+    } else if (pRaw >= enter || pSm >= enter) {
+      hang = hangoverFrames;
+    } else if (hang > 0) {
+      hang--;
+    } else {
+      inBgm = true;
+    }
+    closed[i] = inBgm ? 1 : 0;
+  }
+
+  if (minActiveFrames > 1) {
+    let i = 0;
+    while (i < tLen) {
+      if (closed[i] === 0) {
+        let j = i;
+        let rawHits = 0;
+        while (j < tLen && closed[j] === 0) {
+          if (vocalProbs[j]! >= enter) rawHits++;
+          j++;
+        }
+        if (rawHits < minActiveFrames) {
+          for (let k = i; k < j; k++) closed[k] = 1;
+        }
+        i = j;
+      } else {
+        i++;
+      }
+    }
+  }
+
+  if (maxBacktrackFrames > 0 || preOpenFrames > 0) {
+    let i = 0;
+    while (i < tLen) {
+      if (closed[i] === 0) {
+        let k = i - 1;
+        let steps = 0;
+        while (
+          k >= 0 &&
+          closed[k] === 1 &&
+          steps < maxBacktrackFrames &&
+          (vocalProbs[k]! >= enter || pvS[k]! >= enter)
+        ) {
+          closed[k] = 0;
+          k--;
+          steps++;
+        }
+        for (let p = 0; p < preOpenFrames; p++) {
+          if (k >= 0 && closed[k] === 1) {
+            closed[k] = 0;
+            k--;
+          }
+        }
+        while (i < tLen && closed[i] === 0) i++;
+      } else {
+        i++;
+      }
+    }
+  }
+  return closed;
+}
+
 export interface ViterbiDecodeOptions {
   frameDurationSec?: number;
   switchPenalty?: number;
@@ -22,7 +147,8 @@ export interface ViterbiDecodeOptions {
   audioRmsDb?: Float32Array;
   rmsSilenceDb?: number;
   totalDurationSec?: number;
-  hardNonSpeech?: Uint8Array;
+  hardNonSpeech?: Uint8Array | undefined;
+  vocalGateClosed?: Uint8Array | undefined;
   denoiseStrength?: number;
 }
 
@@ -165,6 +291,7 @@ export function decodeViterbiCues<T extends string>(
   const protectedMinFrames = Math.max(1, options.protectedMinFrames ?? 1);
   const audioRmsDb = options.audioRmsDb;
   const hardNonSpeech = options.hardNonSpeech;
+  const vocalGateClosed = options.vocalGateClosed;
   const rmsSilenceDb = options.rmsSilenceDb ?? -52.0;
 
   // Silence-gate hysteresis generates per-frame log-likelihoods matching Python decode.py.
@@ -177,8 +304,10 @@ export function decodeViterbiCues<T extends string>(
     const pSpeech = 1.0 - pSil;
     const hardQuiet =
       denoiseStrength > 0.1 && hardNonSpeech !== undefined && t < hardNonSpeech.length && hardNonSpeech[t] !== 0;
+    const vgQuiet =
+      vocalGateClosed !== undefined && t < vocalGateClosed.length && vocalGateClosed[t] !== 0;
     const rmsQuiet =
-      hardQuiet || (audioRmsDb !== undefined && t < audioRmsDb.length && audioRmsDb[t]! < rmsSilenceDb);
+      hardQuiet || vgQuiet || (audioRmsDb !== undefined && t < audioRmsDb.length && audioRmsDb[t]! < rmsSilenceDb);
 
     if (inSilence) {
       if (!rmsQuiet && pSpeech >= exitSilenceThreshold) {

@@ -37,6 +37,7 @@ class RobustMelResult:
     soft_non_speech: np.ndarray
     denoise_strength: float
     clip_snr_db: float
+    raw_mel: np.ndarray | None = None
 
 
 def normalize_speech_rms(wav: np.ndarray) -> np.ndarray:
@@ -330,6 +331,7 @@ def extract_robust_log_mel_np(
             soft_non_speech=np.zeros((n50,), dtype=bool),
             denoise_strength=0.0,
             clip_snr_db=60.0,
+            raw_mel=mel if norm == "fixed" else None,
         )
 
     if causal:
@@ -491,10 +493,17 @@ def extract_robust_log_mel_np(
             | ((sbs50 < sub_hard_db + 3.0) & (flx50 < 0.22))
         )
 
+    if strength <= 0.01 and norm == "fixed":
+        raw_fixed_mel = out_mel
+    else:
+        raw_log_mel = np.log(np.maximum(raw_mel, 0.0) + LOG_EPS).astype(np.float32)
+        raw_fixed_mel = ((raw_log_mel - DEFAULT_MEL_MEAN) / DEFAULT_MEL_STD).astype(np.float32)
+
     return RobustMelResult(
         mel=out_mel,
         hard_non_speech=hard_ns,
         soft_non_speech=soft_ns,
         denoise_strength=float(strength),
         clip_snr_db=float(clip_snr_db),
+        raw_mel=raw_fixed_mel,
     )

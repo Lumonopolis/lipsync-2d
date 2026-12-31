@@ -16,6 +16,7 @@ import {
   StreamingResampler,
   createHannWindow,
   createSlaneyMelFilterbank,
+  computeVocalGateClosed,
   decodeAnimeCues,
   decodeRhubarbCues,
   decodeVisemeCues,
@@ -267,6 +268,29 @@ describe("Viterbi cue decoder", () => {
     const cues = decodeVisemeCues(probs);
     expect(cues[0]!.value).toBe("sil");
     expect(cues[cues.length - 1]!.value).toBe("DD");
+  });
+
+  it("suppresses brief BGM blips, backtracks confirmed onsets, and bridges unvoiced dips in computeVocalGateClosed", () => {
+    const pv = new Float32Array(44).fill(0.05);
+    pv.fill(0.82, 2, 5); // 3-frame false spike < minActiveFrames=7 -> suppressed
+    pv[16] = 0.35;       // onset ramp recovered via confirmed-onset backtrack
+    pv[17] = 0.55;
+    pv.fill(0.85, 18, 24);
+    pv.fill(0.08, 24, 26); // 2-frame consonant dip -> bridged by hangover=5
+    pv.fill(0.8, 26, 31);
+
+    const closed = computeVocalGateClosed(pv);
+    for (let t = 0; t < 14; t++) expect(closed[t]).toBe(1);
+    for (let t = 14; t < 31; t++) expect(closed[t]).toBe(0);
+    expect(closed[43]).toBe(1);
+
+    const probs = makeProbs(
+      Array.from({ length: 44 }, () => [4, 0.92] as [number, number]),
+      RHUBARB_SHAPES.length,
+    );
+    const cues = decodeRhubarbCues(probs, { vocalGateClosed: closed, denoiseStrength: 0 });
+    expect(cues.map((c) => c.value)).toEqual(["X", "D", "X"]);
+    expect(cues[1]!.start).toBeCloseTo(0.28, 3);
   });
 });
 

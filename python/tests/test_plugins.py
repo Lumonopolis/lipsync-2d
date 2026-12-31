@@ -36,8 +36,8 @@ from krita_lipsync_2d.engine import (  # type: ignore[import-not-found]
     _load_native_lib,
     analyze_wav_native,
 )
-from lipsync_2d.model import LipSyncStudent
-from lipsync_2d.numpy_infer import NumpyLipSyncModel, analyze_wav_np, export_npz_weights
+from lipsync_2d.model import LipSyncStudent, VocalGate, VocalGateConfig
+from lipsync_2d.numpy_infer import NumpyLipSyncModel, analyze_wav_np, export_ls2d_weights, export_npz_weights
 
 
 class _FreshWrapperNode:
@@ -601,5 +601,52 @@ def test_krita_anime_5vowel_group_and_score_input(tmp_path: Path) -> None:
     cues_anime, dur_anime = analyze_audio_file(ust_path, anime=True)
     assert [c.value for c in cues_anime] == ["X", "D", "E"]
     assert abs(dur_anime - 1.0) < 0.01
+
+
+def test_vocal_gate_npz_ls2d_and_c11_parity(tmp_path: Path) -> None:
+    import os
+    from array import array
+
+    torch.manual_seed(17)
+    student = LipSyncStudent().eval()
+    st_pt = tmp_path / "student.pt"
+    torch.save({"config": student.config.__dict__, "model_state_dict": student.state_dict()}, st_pt)
+
+    vg_cfg = VocalGateConfig(channels=48, dilations=(1, 2, 4, 8, 16, 32), lookahead_frames=2, dropout=0.0)
+    vg = VocalGate(vg_cfg).eval()
+    vg_pt = tmp_path / "vgate.pt"
+    torch.save({"config": vg_cfg.__dict__, "model_state_dict": vg.state_dict()}, vg_pt)
+
+    npz_vg = export_npz_weights(st_pt, tmp_path / "student_vg_q4.npz", quant="q4", vocal_gate_path=vg_pt, vgate_quant="q8")
+    ls2d_vg = export_ls2d_weights(npz_vg, tmp_path / "student_vg_q4.ls2d", quant="q4", vgate_quant="q8")
+    assert b"VGAT" in ls2d_vg.read_bytes()
+
+    np_model = NumpyLipSyncModel.from_npz(npz_vg)
+    assert np_model.has_vocal_gate
+
+    rng = np.random.default_rng(7)
+    mel = (rng.standard_normal((80, 80)) * 0.5).astype(np.float32)
+    pv_np = np_model.forward_vocal_gate(mel)
+    assert pv_np is not None and pv_np.shape == (40,)
+
+    compiled = compile_krita_native_lib(tmp_path / "native_vg")
+    if compiled is not None:
+        old_env = os.environ.get("LIPSYNC_2D_NATIVE_LIB")
+        os.environ["LIPSYNC_2D_NATIVE_LIB"] = str(compiled)
+        try:
+            lib = _load_native_lib()
+            assert lib is not None
+            eng = NativeLipSyncEngine(lib, npz_vg)
+            assert eng.has_vocal_gate
+            pv_c, n_vg = eng.forward_vgate(array("f", mel.reshape(-1).tolist()), 80)
+            assert n_vg == 40
+            assert float(np.max(np.abs(np.asarray(pv_c, dtype=np.float32) - pv_np))) < 1e-5
+            eng.close()
+        finally:
+            if old_env is None:
+                os.environ.pop("LIPSYNC_2D_NATIVE_LIB", None)
+            else:
+                os.environ["LIPSYNC_2D_NATIVE_LIB"] = old_env
+
 
 

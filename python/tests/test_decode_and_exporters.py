@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from lipsync_2d.decode import MouthCue, decode_cues
+from lipsync_2d.decode import MouthCue, compute_vocal_gate_closed, decode_cues
 from lipsync_2d.exporters import (
     export_after_effects_jsx,
     export_blender_py,
@@ -165,4 +165,29 @@ def test_exporters_escape_hostile_names_and_reject_nonfinite_fps() -> None:
             export_unity_anim(cues, fps=bad_fps)
         with pytest.raises(ValueError):
             export_blender_py(cues, fps=bad_fps)
+
+
+def test_vocal_gate_hysteresis_blip_suppression_and_clean_speech_isolation() -> None:
+    # 3-frame BGM blip (suppressed), then vocal onset ramp [0.35, 0.55] -> 0.85 with 2-frame dip (backtracked + bridged)
+    pv = np.full(44, 0.05, dtype=np.float32)
+    pv[2:5] = 0.82     # 3-frame blip < min_active_frames=7 -> suppressed
+    pv[16] = 0.35      # onset ramp below exit_prob=0.75 -> recovered via confirmed-onset backtrack!
+    pv[17] = 0.55
+    pv[18:24] = 0.85
+    pv[24:26] = 0.08   # 2-frame unvoiced consonant dip -> bridged by hangover=5
+    pv[26:31] = 0.80
+
+    closed = compute_vocal_gate_closed(pv)
+    assert bool(np.all(closed[:14]))
+    assert bool(np.all(~closed[14:31]))
+    assert bool(closed[-1])
+
+    # Confirm vocal_gate_closed masks non-vocal frames to X without altering active-region clean-speech decoding
+    probs = np.full((44, 9), 0.01, dtype=np.float32)
+    probs[:, 4] = 0.92
+    probs /= probs.sum(axis=-1, keepdims=True)
+    cues = decode_cues(probs, vocal_gate_closed=closed, denoise_strength=0.0)
+    assert [c.value for c in cues] == ["X", "D", "X"]
+    assert cues[1].start == 0.28
+
 

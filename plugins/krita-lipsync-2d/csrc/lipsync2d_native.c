@@ -29,6 +29,7 @@
 #define HIDDEN 576
 #define KERNEL_SIZE 5
 #define N_BLOCKS 10
+#define VG_MAX_BLOCKS 8
 #define N_V15 15
 #define N_R9 9
 #define N_MC 3
@@ -439,6 +440,210 @@ LS2D_EXPORT int ls2d_model_forward(
     free(x);
     free(h);
     free(mid);
+    return T_out;
+}
+
+typedef struct {
+    int n_blocks;
+    int channels;
+    int hidden;
+    int lookahead;
+    int dilations[VG_MAX_BLOCKS];
+    float *stem_w;
+    float *stem_b;
+    float *stem_ln_w;
+    float *stem_ln_b;
+    float *dw_w[VG_MAX_BLOCKS];
+    float *dw_b[VG_MAX_BLOCKS];
+    float *ln_w[VG_MAX_BLOCKS];
+    float *ln_b[VG_MAX_BLOCKS];
+    float *pw1_w[VG_MAX_BLOCKS];
+    float *pw1_b[VG_MAX_BLOCKS];
+    float *pw2_w[VG_MAX_BLOCKS];
+    float *pw2_b[VG_MAX_BLOCKS];
+    float *gamma[VG_MAX_BLOCKS];
+    float *out_ln_w;
+    float *out_ln_b;
+    float *head_w;
+    float *head_b;
+} LS2DVGate;
+
+LS2D_EXPORT void *ls2d_vgate_create(int n_blocks, int channels, int hidden, int lookahead, const int *dilations) {
+    if (n_blocks <= 0 || n_blocks > VG_MAX_BLOCKS || channels <= 0 || channels > 256 ||
+        hidden <= 0 || hidden > 512 || lookahead < 0 || lookahead > 32 || !dilations) {
+        return NULL;
+    }
+    for (int i = 0; i < n_blocks; ++i) {
+        if (dilations[i] <= 0) return NULL;
+    }
+    LS2DVGate *v = (LS2DVGate *)calloc(1, sizeof(LS2DVGate));
+    if (!v) return NULL;
+    v->n_blocks = n_blocks;
+    v->channels = channels;
+    v->hidden = hidden;
+    v->lookahead = lookahead;
+    for (int i = 0; i < n_blocks; ++i) v->dilations[i] = dilations[i];
+    return v;
+}
+
+LS2D_EXPORT void ls2d_vgate_destroy(void *handle) {
+    LS2DVGate *v = (LS2DVGate *)handle;
+    if (!v) return;
+    free(v->stem_w); free(v->stem_b); free(v->stem_ln_w); free(v->stem_ln_b);
+    for (int i = 0; i < v->n_blocks; ++i) {
+        free(v->dw_w[i]); free(v->dw_b[i]); free(v->ln_w[i]); free(v->ln_b[i]);
+        free(v->pw1_w[i]); free(v->pw1_b[i]); free(v->pw2_w[i]); free(v->pw2_b[i]);
+        free(v->gamma[i]);
+    }
+    free(v->out_ln_w); free(v->out_ln_b); free(v->head_w); free(v->head_b);
+    free(v);
+}
+
+LS2D_EXPORT int ls2d_vgate_set_stem_and_head(
+    void *handle,
+    const float *stem_w,
+    const float *stem_b,
+    const float *stem_ln_w,
+    const float *stem_ln_b,
+    const float *out_ln_w,
+    const float *out_ln_b,
+    const float *head_w,
+    const float *head_b
+) {
+    LS2DVGate *v = (LS2DVGate *)handle;
+    if (!v) return -1;
+    size_t C = (size_t)v->channels;
+    if (replace_f32(&v->stem_w, stem_w, (size_t)(N_MELS * 2) * C) != 0) return -1;
+    if (replace_f32(&v->stem_b, stem_b, C) != 0) return -1;
+    if (replace_f32(&v->stem_ln_w, stem_ln_w, C) != 0) return -1;
+    if (replace_f32(&v->stem_ln_b, stem_ln_b, C) != 0) return -1;
+    if (replace_f32(&v->out_ln_w, out_ln_w, C) != 0) return -1;
+    if (replace_f32(&v->out_ln_b, out_ln_b, C) != 0) return -1;
+    if (replace_f32(&v->head_w, head_w, C) != 0) return -1;
+    if (replace_f32(&v->head_b, head_b, 1) != 0) return -1;
+    return 0;
+}
+
+LS2D_EXPORT int ls2d_vgate_set_block(
+    void *handle,
+    int idx,
+    const float *dw_w,
+    const float *dw_b,
+    const float *ln_w,
+    const float *ln_b,
+    const float *pw1_w,
+    const float *pw1_b,
+    const float *pw2_w,
+    const float *pw2_b,
+    const float *gamma
+) {
+    LS2DVGate *v = (LS2DVGate *)handle;
+    if (!v || idx < 0 || idx >= v->n_blocks) return -1;
+    size_t C = (size_t)v->channels;
+    size_t H = (size_t)v->hidden;
+    if (replace_f32(&v->dw_w[idx], dw_w, (size_t)KERNEL_SIZE * C) != 0) return -1;
+    if (replace_f32(&v->dw_b[idx], dw_b, C) != 0) return -1;
+    if (replace_f32(&v->ln_w[idx], ln_w, C) != 0) return -1;
+    if (replace_f32(&v->ln_b[idx], ln_b, C) != 0) return -1;
+    if (replace_f32(&v->pw1_w[idx], pw1_w, C * H) != 0) return -1;
+    if (replace_f32(&v->pw1_b[idx], pw1_b, H) != 0) return -1;
+    if (replace_f32(&v->pw2_w[idx], pw2_w, H * C) != 0) return -1;
+    if (replace_f32(&v->pw2_b[idx], pw2_b, C) != 0) return -1;
+    if (replace_f32(&v->gamma[idx], gamma, C) != 0) return -1;
+    return 0;
+}
+
+static int vgate_is_ready(const LS2DVGate *v) {
+    if (!v->stem_w || !v->stem_b || !v->stem_ln_w || !v->stem_ln_b ||
+        !v->out_ln_w || !v->out_ln_b || !v->head_w || !v->head_b) {
+        return 0;
+    }
+    for (int i = 0; i < v->n_blocks; ++i) {
+        if (!v->dw_w[i] || !v->dw_b[i] || !v->ln_w[i] || !v->ln_b[i] ||
+            !v->pw1_w[i] || !v->pw1_b[i] || !v->pw2_w[i] || !v->pw2_b[i] || !v->gamma[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+LS2D_EXPORT int ls2d_vgate_forward(
+    void *handle,
+    const float *raw_mel,
+    int t_10ms,
+    float *out_probs
+) {
+    LS2DVGate *v = (LS2DVGate *)handle;
+    if (!v || !raw_mel || !out_probs || !vgate_is_ready(v)) return -1;
+    if (t_10ms < 2) return 0;
+    if (t_10ms > 3000000) return -1;
+
+    int la = v->lookahead;
+    int C = v->channels;
+    int H = v->hidden;
+    int t_pad = t_10ms + la * 2;
+    int t_even = (t_pad / 2) * 2;
+    int T = t_even / 2;
+    int T_out = T - la;
+    if (T_out <= 0) return 0;
+
+    float *pair = (float *)calloc((size_t)T * (N_MELS * 2), sizeof(float));
+    float *x = (float *)malloc((size_t)T * (size_t)C * sizeof(float));
+    float *h = (float *)malloc((size_t)T * (size_t)C * sizeof(float));
+    float *mid = (float *)malloc((size_t)T * (size_t)H * sizeof(float));
+    if (!pair || !x || !h || !mid) {
+        free(pair); free(x); free(h); free(mid);
+        return -1;
+    }
+
+    int copy_rows = t_10ms < t_even ? t_10ms : t_even;
+    memcpy(pair, raw_mel, (size_t)copy_rows * N_MELS * sizeof(float));
+
+    gemm_bias(pair, v->stem_w, v->stem_b, x, T, C, N_MELS * 2);
+    free(pair);
+    layer_norm_inplace(x, v->stem_ln_w, v->stem_ln_b, T, C);
+    gelu_inplace(x, (size_t)T * (size_t)C);
+
+    for (int b = 0; b < v->n_blocks; ++b) {
+        int d = v->dilations[b];
+        const float *dw = v->dw_w[b];
+        const float *db = v->dw_b[b];
+        int pad_left = (KERNEL_SIZE - 1) * d;
+        for (int t = 0; t < T; ++t) {
+            float *h_row = h + (size_t)t * (size_t)C;
+            memcpy(h_row, db, (size_t)C * sizeof(float));
+            for (int j = 0; j < KERNEL_SIZE; ++j) {
+                int src_t = t - pad_left + j * d;
+                if (src_t >= 0 && src_t < T) {
+                    const float *x_row = x + (size_t)src_t * (size_t)C;
+                    const float *w_row = dw + (size_t)j * (size_t)C;
+                    for (int c = 0; c < C; ++c) h_row[c] += x_row[c] * w_row[c];
+                }
+            }
+        }
+        layer_norm_inplace(h, v->ln_w[b], v->ln_b[b], T, C);
+        gemm_bias(h, v->pw1_w[b], v->pw1_b[b], mid, T, H, C);
+        gelu_inplace(mid, (size_t)T * (size_t)H);
+        gemm_bias(mid, v->pw2_w[b], v->pw2_b[b], h, T, C, H);
+        const float *g = v->gamma[b];
+        for (int t = 0; t < T; ++t) {
+            float *x_row = x + (size_t)t * (size_t)C;
+            const float *h_row = h + (size_t)t * (size_t)C;
+            for (int c = 0; c < C; ++c) x_row[c] += h_row[c] * g[c];
+        }
+    }
+
+    float *feat = x + (size_t)la * (size_t)C;
+    layer_norm_inplace(feat, v->out_ln_w, v->out_ln_b, T_out, C);
+    gemm_bias(feat, v->head_w, v->head_b, out_probs, T_out, 1, C);
+    for (int i = 0; i < T_out; ++i) {
+        float val = out_probs[i];
+        if (val < -60.0f) val = -60.0f;
+        if (val > 60.0f) val = 60.0f;
+        out_probs[i] = 1.0f / (1.0f + expf(-val));
+    }
+
+    free(x); free(h); free(mid);
     return T_out;
 }
 

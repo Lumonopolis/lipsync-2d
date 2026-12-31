@@ -14,6 +14,104 @@ _RHUBARB_OPEN_VOWEL_INDICES: tuple[int, ...] = (3, 4, 5, 6, 8)
 _B_TO_OPEN_SCALE: float = 0.25
 _OPEN_TO_B_SCALE: float = 0.50
 
+VOCAL_GATE_ENTER: float = 0.18
+VOCAL_GATE_EXIT: float = 0.75
+VOCAL_GATE_SMOOTH_FRAMES: int = 5
+VOCAL_GATE_HANGOVER_FRAMES: int = 5
+VOCAL_GATE_MIN_ACTIVE_FRAMES: int = 7
+VOCAL_GATE_MAX_BACKTRACK_FRAMES: int = 8
+VOCAL_GATE_PRE_OPEN_FRAMES: int = 2
+
+
+def compute_vocal_gate_closed(
+    vocal_probs: np.ndarray,
+    *,
+    enter: float = VOCAL_GATE_ENTER,
+    exit_prob: float = VOCAL_GATE_EXIT,
+    smooth_frames: int = VOCAL_GATE_SMOOTH_FRAMES,
+    hangover_frames: int = VOCAL_GATE_HANGOVER_FRAMES,
+    min_active_frames: int = VOCAL_GATE_MIN_ACTIVE_FRAMES,
+    max_backtrack_frames: int = VOCAL_GATE_MAX_BACKTRACK_FRAMES,
+    pre_open_frames: int = VOCAL_GATE_PRE_OPEN_FRAMES,
+) -> np.ndarray:
+    """Causal hysteresis + hangover + brief-blip vocal-activity gate (True = non-vocal / BGM closed)."""
+    pv = np.asarray(vocal_probs, dtype=np.float32).reshape(-1)
+    t_len = int(pv.shape[0])
+    if t_len == 0:
+        return np.zeros((0,), dtype=bool)
+
+    if smooth_frames > 1:
+        pv_s = np.empty(t_len, dtype=np.float32)
+        inv_w = 1.0 / float(smooth_frames)
+        for i in range(t_len):
+            acc = 0.0
+            for k in range(smooth_frames):
+                idx = i - k if i >= k else 0
+                acc += float(pv[idx])
+            pv_s[i] = acc * inv_w
+    else:
+        pv_s = pv
+
+    closed = np.zeros(t_len, dtype=bool)
+    in_bgm = True
+    hang = 0
+    for i in range(t_len):
+        p_raw = float(pv[i])
+        p_sm = float(pv_s[i])
+        if in_bgm:
+            if p_raw >= exit_prob or p_sm >= exit_prob:
+                in_bgm = False
+                hang = hangover_frames
+        else:
+            if p_raw >= enter or p_sm >= enter:
+                hang = hangover_frames
+            elif hang > 0:
+                hang -= 1
+            else:
+                in_bgm = True
+        closed[i] = in_bgm
+
+    if min_active_frames > 1:
+        i = 0
+        while i < t_len:
+            if not closed[i]:
+                j = i
+                raw_hits = 0
+                while j < t_len and not closed[j]:
+                    if float(pv[j]) >= enter:
+                        raw_hits += 1
+                    j += 1
+                if raw_hits < min_active_frames:
+                    closed[i:j] = True
+                i = j
+            else:
+                i += 1
+
+    if max_backtrack_frames > 0 or pre_open_frames > 0:
+        i = 0
+        while i < t_len:
+            if not closed[i]:
+                k = i - 1
+                steps = 0
+                while (
+                    k >= 0
+                    and closed[k]
+                    and steps < max_backtrack_frames
+                    and (float(pv[k]) >= enter or float(pv_s[k]) >= enter)
+                ):
+                    closed[k] = False
+                    k -= 1
+                    steps += 1
+                for _ in range(pre_open_frames):
+                    if k >= 0 and closed[k]:
+                        closed[k] = False
+                        k -= 1
+                while i < t_len and not closed[i]:
+                    i += 1
+            else:
+                i += 1
+    return closed
+
 
 @dataclass(frozen=True)
 class MouthCue:
@@ -197,6 +295,7 @@ def decode_cues(
     audio_rms_db: np.ndarray | None = None,
     rms_silence_db: float = -52.0,
     hard_non_speech: np.ndarray | None = None,
+    vocal_gate_closed: np.ndarray | None = None,
     denoise_strength: float = 0.0,
     total_duration: float | None = None,
 ) -> list[MouthCue]:
@@ -208,16 +307,23 @@ def decode_cues(
         raise ValueError(f"Expected {len(labels)} classes, got {p.shape[1]}")
 
     eff_rms = audio_rms_db
-    if hard_non_speech is not None and denoise_strength > 0.1:
+    has_hns = hard_non_speech is not None and denoise_strength > 0.1
+    has_vg = vocal_gate_closed is not None
+    if has_hns or has_vg:
         n = p.shape[0]
         base_rms = np.zeros(n, dtype=np.float32)
         if eff_rms is not None:
             r_arr = np.asarray(eff_rms, dtype=np.float32).reshape(-1)
             k = min(n, r_arr.shape[0])
             base_rms[:k] = r_arr[:k]
-        m = min(n, int(len(hard_non_speech)))
-        mask = np.asarray(hard_non_speech[:m], dtype=bool)
-        base_rms[:m][mask] = -80.0
+        if has_hns:
+            m = min(n, int(len(hard_non_speech)))  # type: ignore[arg-type]
+            mask = np.asarray(hard_non_speech[:m], dtype=bool)  # type: ignore[index]
+            base_rms[:m][mask] = -80.0
+        if has_vg:
+            mv = min(n, int(len(vocal_gate_closed)))  # type: ignore[arg-type]
+            vg_mask = np.asarray(vocal_gate_closed[:mv], dtype=bool)  # type: ignore[index]
+            base_rms[:mv][vg_mask] = -80.0
         eff_rms = base_rms
 
     eff_switch = switch_penalty
@@ -298,6 +404,7 @@ def decode_anime_cues(
     audio_rms_db: np.ndarray | None = None,
     rms_silence_db: float = -52.0,
     hard_non_speech: np.ndarray | None = None,
+    vocal_gate_closed: np.ndarray | None = None,
     denoise_strength: float = 0.0,
     total_duration: float | None = None,
 ) -> list[MouthCue]:
@@ -318,6 +425,7 @@ def decode_anime_cues(
         audio_rms_db=audio_rms_db,
         rms_silence_db=rms_silence_db,
         hard_non_speech=hard_non_speech,
+        vocal_gate_closed=vocal_gate_closed,
         denoise_strength=denoise_strength,
         total_duration=total_duration,
     )

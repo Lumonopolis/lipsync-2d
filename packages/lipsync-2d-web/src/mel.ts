@@ -35,6 +35,7 @@ export interface RobustMelResult extends MelSpectrogramResult {
   softNonSpeech: Uint8Array;
   denoiseStrength: number;
   clipSnrDb: number;
+  rawData?: Float32Array | undefined;
 }
 
 const SLANEY_F_SP = 200.0 / 3.0;
@@ -415,6 +416,7 @@ export class LogMelExtractor {
         softNonSpeech: new Uint8Array(n50),
         denoiseStrength: 0,
         clipSnrDb: 60,
+        rawData: standardize === "fixed" ? base.data : undefined,
       };
     }
 
@@ -689,6 +691,17 @@ export class LogMelExtractor {
       }
     }
 
+    let rawData: Float32Array;
+    if (strength <= 0.01 && standardize === "fixed") {
+      rawData = out;
+    } else {
+      rawData = new Float32Array(nT * N_MELS);
+      for (let i = 0; i < rawData.length; i++) {
+        rawData[i] = Math.log(Math.max(0, rawMel[i]!) + eps);
+      }
+      standardizeFixedInPlace(rawData);
+    }
+
     return {
       data: out,
       frames: nT,
@@ -697,6 +710,7 @@ export class LogMelExtractor {
       softNonSpeech,
       denoiseStrength: strength,
       clipSnrDb,
+      rawData,
     };
   }
 }

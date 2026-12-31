@@ -226,3 +226,53 @@ class StreamingStudentWrapper(nn.Module):
 def count_parameters(model: nn.Module) -> int:
     """Return total trainable parameter count."""
     return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
+@dataclass(frozen=True)
+class VocalGateConfig:
+    n_mels: int = 80
+    channels: int = 48
+    mlp_ratio: int = 2
+    kernel_size: int = 5
+    dilations: tuple[int, ...] = (1, 2, 4, 8, 16, 32)
+    lookahead_frames: int = 2
+    dropout: float = 0.08
+
+
+class VocalGate(nn.Module):
+    """Compact ~65 KB (Q8) causal ConvNeXt-TCN vocal-activity gate on raw 80-bin Log-Mel."""
+
+    def __init__(self, config: VocalGateConfig | None = None) -> None:
+        super().__init__()
+        self.config = config or VocalGateConfig()
+        c = self.config.channels
+        self.stem_conv = nn.Conv1d(self.config.n_mels, c, kernel_size=2, stride=2, padding=0)
+        self.stem_norm = nn.LayerNorm(c, eps=1e-6)
+        self.stem_act = nn.GELU()
+        self.blocks = nn.ModuleList(
+            [
+                CausalConvNeXtBlock(
+                    channels=c,
+                    kernel_size=self.config.kernel_size,
+                    dilation=d,
+                    mlp_ratio=self.config.mlp_ratio,
+                    dropout=self.config.dropout,
+                )
+                for d in self.config.dilations
+            ]
+        )
+        self.out_norm = nn.LayerNorm(c, eps=1e-6)
+        self.head = nn.Linear(c, 1)
+
+    def forward(self, mel: torch.Tensor) -> torch.Tensor:
+        la = self.config.lookahead_frames
+        mel_in = F.pad(mel, (0, 0, 0, la * 2)) if la > 0 else mel
+        t_even = (mel_in.shape[1] // 2) * 2
+        x = self.stem_conv(mel_in[:, :t_even, :].transpose(1, 2))
+        x = self.stem_act(self.stem_norm(x.transpose(1, 2))).transpose(1, 2)
+        for block in self.blocks:
+            x = block(x)
+        seq = x.transpose(1, 2)
+        if la > 0:
+            seq = seq[:, la:, :]
+        return self.head(self.out_norm(seq)).squeeze(-1)

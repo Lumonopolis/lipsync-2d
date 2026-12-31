@@ -17,6 +17,7 @@ import {
 } from "./constants.js";
 import {
   applyNoiseAwareSilencePrior,
+  computeVocalGateClosed,
   decodeAnimeCues,
   decodeRhubarbCues,
   decodeVisemeCues,
@@ -406,10 +407,17 @@ export class LipSyncEngine {
     let cRaw: Float32Array;
     let outFrames: number;
     let inferenceMs: number;
+    let vocalGateClosed: Uint8Array | undefined;
 
     if (this.simdRunner) {
       const t0 = performance.now();
       const simdOut = this.simdRunner.forwardOffline(mel.data, mel.frames);
+      if (denoiseMode !== "off" && this.simdRunner.hasVocalGate()) {
+        const vgProbs = this.simdRunner.forwardVocalGateOffline(mel.rawData ?? mel.data, mel.frames);
+        if (vgProbs.length > 0) {
+          vocalGateClosed = computeVocalGateClosed(vgProbs.subarray(0, Math.min(vgProbs.length, simdOut.frames)));
+        }
+      }
       inferenceMs = performance.now() - t0;
       vLogitsRaw = simdOut.viseme15Logits;
       rLogitsRaw = simdOut.rhubarb9Logits;
@@ -473,6 +481,7 @@ export class LipSyncEngine {
     const rhubarbCues = decodeRhubarbCues(flatRhubarbProbs, {
       audioRmsDb: energyDb,
       hardNonSpeech: mel.hardNonSpeech,
+      vocalGateClosed,
       denoiseStrength: mel.denoiseStrength,
       ...decodeOptions,
       totalDurationSec: duration,
@@ -480,6 +489,7 @@ export class LipSyncEngine {
     const visemeCues = decodeVisemeCues(flatVisemeProbs, {
       audioRmsDb: energyDb,
       hardNonSpeech: mel.hardNonSpeech,
+      vocalGateClosed,
       denoiseStrength: mel.denoiseStrength,
       ...decodeOptions,
       totalDurationSec: duration,
@@ -487,6 +497,7 @@ export class LipSyncEngine {
     const animeCues = decodeAnimeCues(flatVisemeProbs, {
       audioRmsDb: energyDb,
       hardNonSpeech: mel.hardNonSpeech,
+      vocalGateClosed,
       denoiseStrength: mel.denoiseStrength,
       ...decodeOptions,
       totalDurationSec: duration,

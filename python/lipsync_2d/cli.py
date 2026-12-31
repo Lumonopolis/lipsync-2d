@@ -11,7 +11,13 @@ from pathlib import Path
 
 import numpy as np
 
-from lipsync_2d.decode import DEFAULT_SWITCH_PENALTY, apply_noise_aware_silence_prior, decode_anime_cues, decode_cues
+from lipsync_2d.decode import (
+    DEFAULT_SWITCH_PENALTY,
+    apply_noise_aware_silence_prior,
+    compute_vocal_gate_closed,
+    decode_anime_cues,
+    decode_cues,
+)
 from lipsync_2d.numpy_infer import NumpyLipSyncModel, load_wav_mono_16k_np
 from lipsync_2d.scores import SCORE_EXTENSIONS, is_score_file, load_score_file
 from lipsync_2d.exporters import (
@@ -263,7 +269,7 @@ def _analyze_wav(
         empty_v15 = np.zeros((0, 15), dtype=np.float32)
         empty_r9 = np.zeros((0, 9), dtype=np.float32)
         empty_curves = np.zeros((0, 3), dtype=np.float32)
-        return [], empty_v15, empty_r9, empty_curves, duration, robust, None
+        return [], empty_v15, empty_r9, empty_curves, duration, robust, None, None
 
     rms_db = compute_frame_energy_db(wav_norm, frame_ms=20)
     v15_logits, r9_logits, curves = runner(robust.mel)
@@ -283,16 +289,23 @@ def _analyze_wav(
     v15_probs = _softmax(v15_adj)
     r9_probs = _softmax(r9_adj)
     rms_aligned = rms_db[:n_frames] if rms_db.size > 0 else None
+    vg_closed = None
+    if denoise != "off" and isinstance(runner, NumpyLipSyncModel) and runner.has_vocal_gate:
+        raw_mel = robust.raw_mel if robust.raw_mel is not None else robust.mel
+        vg_probs = runner.forward_vocal_gate(raw_mel)
+        if vg_probs is not None:
+            vg_closed = compute_vocal_gate_closed(vg_probs[:n_frames])
     cues = decode_cues(
         r9_probs,
         switch_penalty=switch_penalty,
         min_duration_ms=min_duration_ms,
         audio_rms_db=rms_aligned,
         hard_non_speech=hard_aligned,
+        vocal_gate_closed=vg_closed,
         denoise_strength=robust.denoise_strength,
         total_duration=duration,
     )
-    return cues, v15_probs, r9_probs, curves[:n_frames], duration, robust, rms_aligned
+    return cues, v15_probs, r9_probs, curves[:n_frames], duration, robust, rms_aligned, vg_closed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -474,8 +487,9 @@ def _run_batch(argv: list[str]) -> int:
                 clip_snr_db = 0.0
                 rms_aligned = None
                 hard_aligned = None
+                vg_closed = None
             else:
-                cues, v15_probs, r9_probs, curves, duration, robust, rms_aligned = _analyze_wav(
+                cues, v15_probs, r9_probs, curves, duration, robust, rms_aligned, vg_closed = _analyze_wav(
                     runner,
                     src_path,
                     denoise=args.denoise,
@@ -493,6 +507,7 @@ def _run_batch(argv: list[str]) -> int:
                     min_duration_ms=args.min_duration_ms,
                     audio_rms_db=rms_aligned,
                     hard_non_speech=hard_aligned,
+                    vocal_gate_closed=vg_closed,
                     denoise_strength=denoise_strength,
                     total_duration=duration,
                 )
@@ -577,11 +592,12 @@ def main(argv: list[str] | None = None) -> int:
             denoise_strength = 0.0
             rms_aligned = None
             hard_aligned = None
+            vg_closed = None
         else:
             model_path = resolve_model_path(args.model, args.repo_id, args.precision)
             runner = _load_model_runner(model_path)
             _emit_machine_event(args.machine_readable, "progress", value=0.25)
-            cues, v15_probs, r9_probs, curves, duration, robust, rms_aligned = _analyze_wav(
+            cues, v15_probs, r9_probs, curves, duration, robust, rms_aligned, vg_closed = _analyze_wav(
                 runner,
                 args.input_wav,
                 denoise=args.denoise,
@@ -599,6 +615,7 @@ def main(argv: list[str] | None = None) -> int:
                 min_duration_ms=args.min_duration_ms,
                 audio_rms_db=rms_aligned,
                 hard_non_speech=hard_aligned,
+                vocal_gate_closed=vg_closed,
                 denoise_strength=denoise_strength,
                 total_duration=duration,
             )
