@@ -1,0 +1,848 @@
+{
+  "vocalgate_version": "v4e (c=48, d=1..32, Q8_g64 ~78 KiB, 14-singer VocalSet + LEM + speech + public-TRAIN hard-neg, 0.80/0.20 soup with v4d)",
+  "gating_policy": "always-on when denoise != 'off' (denoise_strength > 0 gating disproved: breaks Canon104 2.46%->33.66%, Hard104 3.38%->41.36%, Hikari break 116/116->0/116)",
+  "baseline_v4d_auto": {
+    "label": "BASELINE e1083ba (v4d)",
+    "denoise": "auto",
+    "gate_only_if_ds_gt_0": false,
+    "bgm_fp": {
+      "val100": 1.22,
+      "canon104": 2.46,
+      "hard104": 3.38,
+      "legacy3": 0.0
+    },
+    "timit90": {
+      "clean_r9": 0.6331,
+      "plus4st_r9": 0.5178,
+      "plus5db_r9": 0.5319,
+      "plus5db_sil_fp": 24.9,
+      "zero_db_r9": 0.4559,
+      "zero_db_sil_fp": 24.4
+    },
+    "lem_200": {
+      "r9": {
+        "n_frames": 39654,
+        "r9_macro_f1_present": 0.8301,
+        "frame_acc": 0.8696,
+        "pred_silence_X_pct": 10.27,
+        "gt_silence_X_pct": 8.64,
+        "r9_to_a6_vowel5_macro_f1": 0.8882,
+        "r9_to_a6_all6_macro_f1": 0.8798,
+        "vowel_open_recall_pct": 95.7,
+        "per_class_f1": {
+          "X": 0.8584,
+          "A": 0.8437,
+          "B": 0.8676,
+          "C": 0.8766,
+          "D": 0.8766,
+          "E": 0.9309,
+          "F": 0.8705,
+          "G": 0.7226,
+          "H": 0.6243
+        }
+      },
+      "a6": {
+        "n_frames": 31798,
+        "vowel5_macro_f1": 0.9181,
+        "all6_macro_f1": 0.9261,
+        "vowel_open_pct": 99.6,
+        "sil_bilabial_closed_pct": 98.0,
+        "per_class": {
+          "N": 0.9851,
+          "a": 0.8836,
+          "i": 0.9332,
+          "u": 0.9236,
+          "e": 0.884,
+          "o": 0.9471
+        }
+      }
+    },
+    "vocalset_635_clean": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.4846,
+        "frame_acc": 0.4395,
+        "pred_silence_X_pct": 65.55,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.52,
+        "r9_to_a6_all6_macro_f1": 0.4847,
+        "vowel_open_recall_pct": 39.1,
+        "per_class_f1": {
+          "X": 0.3119,
+          "B": 0.5244,
+          "C": 0.5344,
+          "D": 0.5773,
+          "E": 0.5338,
+          "F": 0.4256
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.5207,
+        "all6_macro_f1": 0.4854,
+        "vowel_open_pct": 39.1,
+        "sil_bilabial_closed_pct": 98.8,
+        "per_class": {
+          "N": 0.3122,
+          "a": 0.5792,
+          "i": 0.5256,
+          "u": 0.4259,
+          "e": 0.535,
+          "o": 0.5345
+        }
+      },
+      "vg_false_close_pct": 60.88,
+      "open_by_singer_pct": {
+        "female8": 24.8,
+        "female9": 18.9,
+        "male10": 49.5,
+        "male11": 65.2
+      },
+      "open_by_tech_pct": {
+        "messa": 3.4,
+        "pp": 8.8,
+        "breathy": 16.4,
+        "vocal_fry": 22.4,
+        "trill": 24.2,
+        "slow_piano": 25.2,
+        "trillo": 31.8,
+        "straight": 33.3,
+        "forte": 43.0,
+        "slow_forte": 55.0,
+        "vibrato": 55.7,
+        "fast_piano": 57.5,
+        "belt": 69.6,
+        "fast_forte": 74.6
+      }
+    },
+    "vocalset_635_0db": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.2375,
+        "frame_acc": 0.2454,
+        "pred_silence_X_pct": 76.02,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.2353,
+        "r9_to_a6_all6_macro_f1": 0.2377,
+        "vowel_open_recall_pct": 26.2,
+        "per_class_f1": {
+          "X": 0.2591,
+          "B": 0.2031,
+          "C": 0.3252,
+          "D": 0.2875,
+          "E": 0.2018,
+          "F": 0.1483
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.2338,
+        "all6_macro_f1": 0.2366,
+        "vowel_open_pct": 25.4,
+        "sil_bilabial_closed_pct": 94.0,
+        "per_class": {
+          "N": 0.259,
+          "a": 0.2871,
+          "i": 0.1924,
+          "u": 0.1496,
+          "e": 0.3276,
+          "o": 0.2039
+        }
+      },
+      "vg_false_close_pct": 72.54,
+      "open_by_singer_pct": {
+        "female8": 24.0,
+        "female9": 14.5,
+        "male10": 17.9,
+        "male11": 49.3
+      },
+      "open_by_tech_pct": {
+        "messa": 5.3,
+        "breathy": 6.9,
+        "pp": 9.7,
+        "trill": 14.9,
+        "slow_piano": 16.5,
+        "forte": 17.4,
+        "trillo": 17.9,
+        "vocal_fry": 19.4,
+        "straight": 23.3,
+        "slow_forte": 31.5,
+        "fast_piano": 39.1,
+        "vibrato": 40.5,
+        "fast_forte": 55.5,
+        "belt": 56.1
+      }
+    },
+    "songs": {
+      "chiaki_ch1_brk_ch2": [
+        99.3,
+        4.0,
+        97.8
+      ],
+      "cortez_intro_vocal": [
+        0.0,
+        48.6
+      ],
+      "rxbyn_intro_vocal": [
+        0.0,
+        31.5
+      ]
+    },
+    "reentry_5p5s": {
+      "canon104_lem0db": {
+        "med": 60.0,
+        "p90": 454.0,
+        "gt300": 12.5,
+        "miss": 0
+      },
+      "hard104_lem0db": {
+        "med": 60.0,
+        "p90": 120.0,
+        "gt300": 8.7,
+        "miss": 0
+      }
+    },
+    "cold_gate3": {
+      "Hikari.wav": [
+        "55/55",
+        "6/151",
+        "116/116",
+        "24/159"
+      ],
+      "inst.wav": 0.0
+    }
+  },
+  "v4e_shipped_auto": {
+    "label": "v4e_r2_soup80 (auto)",
+    "denoise": "auto",
+    "gate_only_if_ds_gt_0": false,
+    "bgm_fp": {
+      "val100": 2.01,
+      "canon104": 3.37,
+      "hard104": 2.5,
+      "legacy3": 0.0
+    },
+    "timit90": {
+      "clean_r9": 0.6325,
+      "plus4st_r9": 0.5176,
+      "plus5db_r9": 0.5308,
+      "plus5db_sil_fp": 25.3,
+      "zero_db_r9": 0.4519,
+      "zero_db_sil_fp": 25.7
+    },
+    "lem_200": {
+      "r9": {
+        "n_frames": 39654,
+        "r9_macro_f1_present": 0.831,
+        "frame_acc": 0.8699,
+        "pred_silence_X_pct": 10.23,
+        "gt_silence_X_pct": 8.64,
+        "r9_to_a6_vowel5_macro_f1": 0.8886,
+        "r9_to_a6_all6_macro_f1": 0.8799,
+        "vowel_open_recall_pct": 95.6,
+        "per_class_f1": {
+          "X": 0.8602,
+          "A": 0.843,
+          "B": 0.8676,
+          "C": 0.8776,
+          "D": 0.8766,
+          "E": 0.9309,
+          "F": 0.8705,
+          "G": 0.7275,
+          "H": 0.6247
+        }
+      },
+      "a6": {
+        "n_frames": 31798,
+        "vowel5_macro_f1": 0.9183,
+        "all6_macro_f1": 0.9261,
+        "vowel_open_pct": 99.6,
+        "sil_bilabial_closed_pct": 98.0,
+        "per_class": {
+          "N": 0.9843,
+          "a": 0.8836,
+          "i": 0.9332,
+          "u": 0.9237,
+          "e": 0.885,
+          "o": 0.9471
+        }
+      }
+    },
+    "vocalset_635_clean": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.8718,
+        "frame_acc": 0.8724,
+        "pred_silence_X_pct": 14.4,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.8822,
+        "r9_to_a6_all6_macro_f1": 0.8719,
+        "vowel_open_recall_pct": 96.5,
+        "per_class_f1": {
+          "X": 0.8458,
+          "B": 0.9442,
+          "C": 0.9172,
+          "D": 0.8839,
+          "E": 0.8056,
+          "F": 0.8341
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.8826,
+        "all6_macro_f1": 0.8725,
+        "vowel_open_pct": 96.4,
+        "sil_bilabial_closed_pct": 92.1,
+        "per_class": {
+          "N": 0.8468,
+          "a": 0.8847,
+          "i": 0.9467,
+          "u": 0.8337,
+          "e": 0.918,
+          "o": 0.8052
+        }
+      },
+      "vg_false_close_pct": 3.45,
+      "open_by_singer_pct": {
+        "female8": 94.1,
+        "female9": 97.2,
+        "male10": 98.1,
+        "male11": 96.9
+      },
+      "open_by_tech_pct": {
+        "breathy": 85.6,
+        "messa": 88.4,
+        "vocal_fry": 90.6,
+        "straight": 92.1,
+        "pp": 95.3,
+        "trillo": 96.6,
+        "trill": 98.3,
+        "fast_piano": 99.1,
+        "slow_piano": 99.1,
+        "belt": 99.5,
+        "forte": 99.6,
+        "fast_forte": 99.6,
+        "vibrato": 99.8,
+        "slow_forte": 99.9
+      }
+    },
+    "vocalset_635_0db": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.3924,
+        "frame_acc": 0.3936,
+        "pred_silence_X_pct": 44.31,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.4047,
+        "r9_to_a6_all6_macro_f1": 0.3926,
+        "vowel_open_recall_pct": 60.8,
+        "per_class_f1": {
+          "X": 0.3602,
+          "B": 0.3487,
+          "C": 0.5488,
+          "D": 0.468,
+          "E": 0.304,
+          "F": 0.3245
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.4014,
+        "all6_macro_f1": 0.3897,
+        "vowel_open_pct": 58.8,
+        "sil_bilabial_closed_pct": 85.3,
+        "per_class": {
+          "N": 0.3562,
+          "a": 0.4665,
+          "i": 0.3379,
+          "u": 0.3256,
+          "e": 0.543,
+          "o": 0.3087
+        }
+      },
+      "vg_false_close_pct": 35.43,
+      "open_by_singer_pct": {
+        "female8": 52.3,
+        "female9": 44.0,
+        "male10": 73.0,
+        "male11": 76.1
+      },
+      "open_by_tech_pct": {
+        "breathy": 41.2,
+        "messa": 41.7,
+        "trill": 41.8,
+        "pp": 46.4,
+        "slow_piano": 47.5,
+        "straight": 51.8,
+        "forte": 59.5,
+        "vocal_fry": 59.9,
+        "trillo": 63.7,
+        "fast_piano": 68.7,
+        "slow_forte": 74.9,
+        "belt": 78.4,
+        "fast_forte": 80.5,
+        "vibrato": 83.1
+      }
+    },
+    "songs": {
+      "chiaki_ch1_brk_ch2": [
+        88.3,
+        12.3,
+        99.3
+      ],
+      "cortez_intro_vocal": [
+        0.0,
+        61.4
+      ],
+      "rxbyn_intro_vocal": [
+        0.0,
+        45.0
+      ]
+    },
+    "reentry_5p5s": {
+      "canon104_lem0db": {
+        "med": 40.0,
+        "p90": 140.0,
+        "gt300": 9.7,
+        "miss": 1
+      },
+      "hard104_lem0db": {
+        "med": 40.0,
+        "p90": 120.0,
+        "gt300": 4.8,
+        "miss": 0
+      }
+    },
+    "cold_gate3": {
+      "Hikari.wav": [
+        "55/55",
+        "5/151",
+        "114/116",
+        "19/159"
+      ],
+      "inst.wav": 0.0
+    }
+  },
+  "v4e_shipped_on": {
+    "label": "v4e_r2_soup80 (on)",
+    "denoise": "on",
+    "gate_only_if_ds_gt_0": false,
+    "bgm_fp": {
+      "val100": 1.93,
+      "canon104": 3.3,
+      "hard104": 2.4,
+      "legacy3": 0.0
+    },
+    "timit90": {
+      "clean_r9": 0.6192,
+      "plus4st_r9": 0.5058,
+      "plus5db_r9": 0.5198,
+      "plus5db_sil_fp": 20.1,
+      "zero_db_r9": 0.458,
+      "zero_db_sil_fp": 22.3
+    },
+    "lem_200": {
+      "r9": {
+        "n_frames": 39654,
+        "r9_macro_f1_present": 0.7257,
+        "frame_acc": 0.7594,
+        "pred_silence_X_pct": 23.26,
+        "gt_silence_X_pct": 8.64,
+        "r9_to_a6_vowel5_macro_f1": 0.8499,
+        "r9_to_a6_all6_macro_f1": 0.8394,
+        "vowel_open_recall_pct": 89.0,
+        "per_class_f1": {
+          "X": 0.5265,
+          "A": 0.5383,
+          "B": 0.8065,
+          "C": 0.8566,
+          "D": 0.8271,
+          "E": 0.9308,
+          "F": 0.8251,
+          "G": 0.6937,
+          "H": 0.5269
+        }
+      },
+      "a6": {
+        "n_frames": 31798,
+        "vowel5_macro_f1": 0.8809,
+        "all6_macro_f1": 0.8859,
+        "vowel_open_pct": 94.1,
+        "sil_bilabial_closed_pct": 98.8,
+        "per_class": {
+          "N": 0.9215,
+          "a": 0.8349,
+          "i": 0.857,
+          "u": 0.8828,
+          "e": 0.8678,
+          "o": 0.9517
+        }
+      }
+    },
+    "vocalset_635_clean": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.8519,
+        "frame_acc": 0.8516,
+        "pred_silence_X_pct": 15.85,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.8589,
+        "r9_to_a6_all6_macro_f1": 0.8519,
+        "vowel_open_recall_pct": 95.3,
+        "per_class_f1": {
+          "X": 0.8317,
+          "B": 0.9315,
+          "C": 0.9182,
+          "D": 0.8345,
+          "E": 0.769,
+          "F": 0.8264
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.8601,
+        "all6_macro_f1": 0.8528,
+        "vowel_open_pct": 95.2,
+        "sil_bilabial_closed_pct": 95.4,
+        "per_class": {
+          "N": 0.8303,
+          "a": 0.8355,
+          "i": 0.936,
+          "u": 0.8263,
+          "e": 0.9196,
+          "o": 0.7691
+        }
+      },
+      "vg_false_close_pct": 3.45,
+      "open_by_singer_pct": {
+        "female8": 94.0,
+        "female9": 96.9,
+        "male10": 96.5,
+        "male11": 93.9
+      },
+      "open_by_tech_pct": {
+        "breathy": 77.7,
+        "messa": 86.4,
+        "vocal_fry": 89.2,
+        "straight": 91.2,
+        "pp": 93.9,
+        "trillo": 96.4,
+        "trill": 97.8,
+        "fast_piano": 98.0,
+        "slow_piano": 98.1,
+        "belt": 99.2,
+        "fast_forte": 99.3,
+        "vibrato": 99.3,
+        "forte": 99.4,
+        "slow_forte": 99.6
+      }
+    },
+    "vocalset_635_0db": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.3749,
+        "frame_acc": 0.3785,
+        "pred_silence_X_pct": 46.19,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.3827,
+        "r9_to_a6_all6_macro_f1": 0.3752,
+        "vowel_open_recall_pct": 59.0,
+        "per_class_f1": {
+          "X": 0.3599,
+          "B": 0.3487,
+          "C": 0.5426,
+          "D": 0.4159,
+          "E": 0.2672,
+          "F": 0.3151
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.3791,
+        "all6_macro_f1": 0.3717,
+        "vowel_open_pct": 56.7,
+        "sil_bilabial_closed_pct": 88.0,
+        "per_class": {
+          "N": 0.3541,
+          "a": 0.414,
+          "i": 0.335,
+          "u": 0.3186,
+          "e": 0.5369,
+          "o": 0.2713
+        }
+      },
+      "vg_false_close_pct": 35.43,
+      "open_by_singer_pct": {
+        "female8": 51.1,
+        "female9": 43.5,
+        "male10": 70.3,
+        "male11": 73.5
+      },
+      "open_by_tech_pct": {
+        "breathy": 38.9,
+        "messa": 39.1,
+        "trill": 41.2,
+        "pp": 43.3,
+        "slow_piano": 46.5,
+        "straight": 51.2,
+        "forte": 57.3,
+        "vocal_fry": 59.0,
+        "trillo": 61.9,
+        "fast_piano": 66.6,
+        "slow_forte": 72.8,
+        "belt": 75.8,
+        "fast_forte": 77.7,
+        "vibrato": 80.8
+      }
+    },
+    "songs": {
+      "chiaki_ch1_brk_ch2": [
+        88.3,
+        12.3,
+        99.3
+      ],
+      "cortez_intro_vocal": [
+        0.0,
+        58.2
+      ],
+      "rxbyn_intro_vocal": [
+        0.0,
+        28.1
+      ]
+    },
+    "reentry_5p5s": {
+      "canon104_lem0db": {
+        "med": 40.0,
+        "p90": 204.0,
+        "gt300": 9.7,
+        "miss": 1
+      },
+      "hard104_lem0db": {
+        "med": 40.0,
+        "p90": 120.0,
+        "gt300": 4.8,
+        "miss": 0
+      }
+    },
+    "cold_gate3": {
+      "Hikari.wav": [
+        "55/55",
+        "8/151",
+        "114/116",
+        "30/159"
+      ],
+      "inst.wav": 0.0
+    }
+  },
+  "disproved_ds_gt_0_gating_auto": {
+    "label": "v4e_r1 (auto ds>0 gated)",
+    "denoise": "auto",
+    "gate_only_if_ds_gt_0": true,
+    "bgm_fp": {
+      "val100": 38.42,
+      "canon104": 33.66,
+      "hard104": 41.36,
+      "legacy3": 0.0
+    },
+    "timit90": {
+      "clean_r9": 0.6348,
+      "plus4st_r9": 0.5262,
+      "plus5db_r9": 0.5036,
+      "plus5db_sil_fp": 41.0,
+      "zero_db_r9": 0.4355,
+      "zero_db_sil_fp": 38.8
+    },
+    "lem_200": {
+      "r9": {
+        "n_frames": 39654,
+        "r9_macro_f1_present": 0.8323,
+        "frame_acc": 0.8719,
+        "pred_silence_X_pct": 9.79,
+        "gt_silence_X_pct": 8.64,
+        "r9_to_a6_vowel5_macro_f1": 0.8884,
+        "r9_to_a6_all6_macro_f1": 0.88,
+        "vowel_open_recall_pct": 95.7,
+        "per_class_f1": {
+          "X": 0.8806,
+          "A": 0.8453,
+          "B": 0.8675,
+          "C": 0.8766,
+          "D": 0.8785,
+          "E": 0.9309,
+          "F": 0.8705,
+          "G": 0.7168,
+          "H": 0.6243
+        }
+      },
+      "a6": {
+        "n_frames": 31798,
+        "vowel5_macro_f1": 0.9185,
+        "all6_macro_f1": 0.9265,
+        "vowel_open_pct": 99.7,
+        "sil_bilabial_closed_pct": 98.0,
+        "per_class": {
+          "N": 0.9857,
+          "a": 0.8855,
+          "i": 0.9332,
+          "u": 0.9236,
+          "e": 0.884,
+          "o": 0.9471
+        }
+      }
+    },
+    "vocalset_635_clean": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.8977,
+        "frame_acc": 0.8947,
+        "pred_silence_X_pct": 11.33,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.8964,
+        "r9_to_a6_all6_macro_f1": 0.8978,
+        "vowel_open_recall_pct": 99.7,
+        "per_class_f1": {
+          "X": 0.9362,
+          "B": 0.9528,
+          "C": 0.9343,
+          "D": 0.8926,
+          "E": 0.808,
+          "F": 0.8626
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.8968,
+        "all6_macro_f1": 0.8986,
+        "vowel_open_pct": 99.7,
+        "sil_bilabial_closed_pct": 90.4,
+        "per_class": {
+          "N": 0.9375,
+          "a": 0.8933,
+          "i": 0.9558,
+          "u": 0.8622,
+          "e": 0.9352,
+          "o": 0.8074
+        }
+      },
+      "vg_false_close_pct": 0.02,
+      "open_by_singer_pct": {
+        "female8": 99.7,
+        "female9": 99.8,
+        "male10": 99.6,
+        "male11": 99.7
+      },
+      "open_by_tech_pct": {
+        "vocal_fry": 98.3,
+        "breathy": 98.7,
+        "pp": 99.5,
+        "messa": 99.5,
+        "forte": 99.7,
+        "trill": 99.9,
+        "slow_piano": 99.9,
+        "fast_forte": 99.9,
+        "vibrato": 99.9,
+        "fast_piano": 99.9,
+        "straight": 100.0,
+        "slow_forte": 100.0,
+        "belt": 100.0,
+        "trillo": 100.0
+      }
+    },
+    "vocalset_635_0db": {
+      "r9": {
+        "n_frames": 225069,
+        "r9_macro_f1_present": 0.4205,
+        "frame_acc": 0.4244,
+        "pred_silence_X_pct": 31.54,
+        "gt_silence_X_pct": 12.3,
+        "r9_to_a6_vowel5_macro_f1": 0.4391,
+        "r9_to_a6_all6_macro_f1": 0.4209,
+        "vowel_open_recall_pct": 72.9,
+        "per_class_f1": {
+          "X": 0.381,
+          "B": 0.3722,
+          "C": 0.5664,
+          "D": 0.5195,
+          "E": 0.3127,
+          "F": 0.3714
+        }
+      },
+      "a6": {
+        "n_frames": 225069,
+        "vowel5_macro_f1": 0.4349,
+        "all6_macro_f1": 0.4183,
+        "vowel_open_pct": 70.1,
+        "sil_bilabial_closed_pct": 73.4,
+        "per_class": {
+          "N": 0.3802,
+          "a": 0.5189,
+          "i": 0.3612,
+          "u": 0.374,
+          "e": 0.5583,
+          "o": 0.317
+        }
+      },
+      "vg_false_close_pct": 21.71,
+      "open_by_singer_pct": {
+        "female8": 68.3,
+        "female9": 61.3,
+        "male10": 82.1,
+        "male11": 83.1
+      },
+      "open_by_tech_pct": {
+        "breathy": 56.1,
+        "pp": 59.4,
+        "trill": 61.3,
+        "slow_piano": 64.8,
+        "messa": 66.8,
+        "straight": 67.1,
+        "forte": 69.6,
+        "vocal_fry": 73.5,
+        "fast_piano": 76.8,
+        "trillo": 78.1,
+        "slow_forte": 82.8,
+        "vibrato": 87.4,
+        "fast_forte": 87.6,
+        "belt": 88.5
+      }
+    },
+    "songs": {
+      "chiaki_ch1_brk_ch2": [
+        88.3,
+        14.7,
+        100.0
+      ],
+      "cortez_intro_vocal": [
+        0.0,
+        61.4
+      ],
+      "rxbyn_intro_vocal": [
+        1.8,
+        58.1
+      ]
+    },
+    "reentry_5p5s": {
+      "canon104_lem0db": {
+        "med": 20.0,
+        "p90": 80.0,
+        "gt300": 5.8,
+        "miss": 0
+      },
+      "hard104_lem0db": {
+        "med": 0.0,
+        "p90": 60.0,
+        "gt300": 1.0,
+        "miss": 0
+      }
+    },
+    "cold_gate3": {
+      "Hikari.wav": [
+        "1/55",
+        "5/151",
+        "0/116",
+        "5/159"
+      ],
+      "inst.wav": 0.0
+    }
+  }
+}

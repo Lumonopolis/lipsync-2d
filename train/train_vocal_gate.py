@@ -28,6 +28,7 @@ from lipsync_2d.features import (
     WIN_LENGTH,
     build_hann_window,
     build_mel_filterbank,
+    compute_frame_energy_db,
     extract_log_mel_np,
     normalize_speech_rms,
 )
@@ -36,9 +37,76 @@ from lipsync_2d.model import VocalGate, VocalGateConfig
 HANN_T = torch.from_numpy(build_hann_window(WIN_LENGTH))
 MEL_FB_T = torch.from_numpy(build_mel_filterbank())
 
+_VOCALSET_TEST_SINGERS = frozenset({"female8", "female9", "male10", "male11"})
+_VOCALSET_VAL_SINGERS = frozenset({"female7", "male9"})
+_VOCALSET_EXCLUDED_TECHS = ("spoken", "lip_trill", "inhaled", "excerpts")
+
 
 def _rms_np(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(x * x, dtype=np.float64)) + 1e-12)
+
+
+def _active_rms_np(wav: np.ndarray, mask: np.ndarray) -> float:
+    m = np.repeat(mask > 0.5, 320)[: len(wav)]
+    if int(np.sum(m)) >= 320:
+        return _rms_np(wav[m])
+    return _rms_np(wav)
+
+
+def load_vocalset_train_val(zip_path: Path) -> tuple[list[tuple[np.ndarray, np.ndarray]], list[tuple[np.ndarray, np.ndarray, str]]]:
+    """Load CC-BY-4.0 VocalSet 1.1 with strict 14-singer train / 2-singer val split (4 test singers never touched)."""
+    import io
+    import re
+    import zipfile
+    import soundfile as sf
+    from scipy.signal import resample_poly
+
+    v_re = re.compile(r"_([aeiou])\.wav$", re.I)
+    s_re = re.compile(r"(female\d+|male\d+)", re.I)
+    train_clips: list[tuple[np.ndarray, np.ndarray]] = []
+    val_clips: list[tuple[np.ndarray, np.ndarray, str]] = []
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for name in zf.namelist():
+            low = name.lower()
+            if not low.endswith(".wav") or "__macosx" in low or any(ex in low for ex in _VOCALSET_EXCLUDED_TECHS):
+                continue
+            mv, ms = v_re.search(low), s_re.search(low)
+            if not mv or not ms:
+                continue
+            singer = ms.group(1).lower()
+            if singer in _VOCALSET_TEST_SINGERS:
+                continue
+            try:
+                wav, sr = sf.read(io.BytesIO(zf.read(name)), dtype="float32")
+            except Exception:
+                continue
+            if wav.ndim == 2:
+                wav = wav.mean(axis=1, dtype=np.float32)
+            if sr != SAMPLE_RATE:
+                g = int(np.gcd(sr, SAMPLE_RATE))
+                wav = resample_poly(wav, SAMPLE_RATE // g, sr // g).astype(np.float32)
+            if len(wav) < SAMPLE_RATE // 4:
+                continue
+            if len(wav) > SAMPLE_RATE * 10:
+                wav = wav[: SAMPLE_RATE * 10]
+            wav_norm = normalize_speech_rms(wav)
+            rms_db = compute_frame_energy_db(wav_norm, frame_ms=20)
+            n50 = min(len(wav_norm) // 320, len(rms_db))
+            if n50 < 8:
+                continue
+            wav_norm = wav_norm[: n50 * 320]
+            rms_db = rms_db[:n50]
+            sil_thresh = max(-48.0, float(np.percentile(rms_db, 95)) - 28.0)
+            active = (rms_db >= sil_thresh).astype(np.uint8)
+            if int(np.sum(active)) < 4:
+                continue
+            if singer in _VOCALSET_VAL_SINGERS:
+                parts = name.split("/")
+                tech = parts[3] if len(parts) > 3 else "other"
+                val_clips.append((wav_norm.astype(np.float16), active, f"{singer}/{tech}"))
+            else:
+                train_clips.append((wav_norm.astype(np.float16), active))
+    return train_clips, val_clips
 
 
 def _crop_or_tile(wav: np.ndarray, target_len: int, rng: np.random.Generator) -> np.ndarray:
@@ -228,10 +296,36 @@ def sample_batch(
     mel_pitch: list[float] = [0.0] * batch_size
     time_stretch: list[float] = [1.0] * batch_size
     rirs = pool.get("rirs", [])
+    vs_clips = pool.get("vocalset_train", [])
+
+    def _pick_vocal(for_solo: bool) -> tuple[np.ndarray, np.ndarray, str]:
+        if not vs_clips:
+            is_sing = rng.random() < (0.58 if for_solo else 0.60)
+            src = pool["singing_clips"] if is_sing else pool["speech_clips"]
+            vw, vy = src[int(rng.integers(0, len(src)))]
+            return vw.astype(np.float32), vy.astype(np.float32), ("lem" if is_sing else "speech")
+        r = rng.random()
+        if for_solo:
+            if r < 0.28:
+                vw, vy = pool["speech_clips"][int(rng.integers(0, len(pool["speech_clips"])))]
+                return vw.astype(np.float32), vy.astype(np.float32), "speech"
+            if r < 0.56:
+                vw, vy = pool["singing_clips"][int(rng.integers(0, len(pool["singing_clips"])))]
+                return vw.astype(np.float32), vy.astype(np.float32), "lem"
+            vw, vy = vs_clips[int(rng.integers(0, len(vs_clips)))]
+            return vw.astype(np.float32), vy.astype(np.float32), "vs"
+        if r < 0.25:
+            vw, vy = pool["speech_clips"][int(rng.integers(0, len(pool["speech_clips"])))]
+            return vw.astype(np.float32), vy.astype(np.float32), "speech"
+        if r < 0.62:
+            vw, vy = pool["singing_clips"][int(rng.integers(0, len(pool["singing_clips"])))]
+            return vw.astype(np.float32), vy.astype(np.float32), "lem"
+        vw, vy = vs_clips[int(rng.integers(0, len(vs_clips)))]
+        return vw.astype(np.float32), vy.astype(np.float32), "vs"
 
     for b in range(batch_size):
         mode = rng.random()
-        if mode < 0.42:
+        if mode < 0.46:
             bed = _make_bgm_bed(pool, target_samples, rng)
             if rng.random() < 0.20:
                 s0 = int(rng.integers(0, target_samples // 4))
@@ -243,77 +337,90 @@ def sample_batch(
                 bed = _crop_or_tile(bed, target_samples, rng)
             bed = _augment_chain(bed, rirs, reverb_prob=0.18, tilt_prob=0.35, rng=rng)
             wavs[b] = np.clip(bed * (10.0 ** (float(rng.uniform(-16.0, 5.0)) / 20.0)), -1.0, 1.0)
-            weights[b] = 1.75
+            weights[b] = 2.15 if vs_clips else 1.75
             mel_pitch[b] = float(rng.uniform(-3.0, 3.0)) if rng.random() < 0.22 else 0.0
-        elif mode < 0.47:
+        elif mode < 0.50:
             bed = _crop_or_tile(pool["env_neg"][int(rng.integers(0, len(pool["env_neg"])))].astype(np.float32), target_samples, rng) if rng.random() < 0.55 else _make_colored_noise(target_samples, rng)
             wavs[b] = np.clip(bed * (10.0 ** (float(rng.uniform(-26.0, 3.0)) / 20.0)), -1.0, 1.0)
-            weights[b] = 1.45
-        elif mode < 0.60:
-            is_sing = rng.random() < 0.58
-            src = pool["singing_clips"] if is_sing else pool["speech_clips"]
-            vw, vy = src[int(rng.integers(0, len(src)))]
-            vw, vy = vw.astype(np.float32), vy.astype(np.float32)
-            if rng.random() < (0.50 if is_sing else 0.35):
-                vw, vy = _pitch_shift_wav_and_mask(vw, vy, float(rng.uniform(-3.0, 9.0 if is_sing else 5.5)))
+            weights[b] = 1.55
+        elif mode < 0.64:
+            vw, vy, kind = _pick_vocal(for_solo=True)
+            is_sing = kind != "speech"
+            if rng.random() < (0.45 if is_sing else 0.35):
+                lo, hi = (-3.5, 6.0) if kind == "vs" else ((-3.0, 9.0) if kind == "lem" else (-3.0, 5.5))
+                vw, vy = _pitch_shift_wav_and_mask(vw, vy, float(rng.uniform(lo, hi)))
             n_f = min(t50, len(vy), len(vw) // 320)
             off_f = int(rng.integers(0, max(1, t50 - n_f + 1))) if n_f < t50 else 0
             s0 = int(rng.integers(0, max(1, len(vy) - n_f + 1))) if n_f == t50 else 0
-            seg = _augment_chain(vw[s0 * 320 : (s0 + n_f) * 320], rirs, reverb_prob=0.30 if is_sing else 0.18, tilt_prob=0.40, rng=rng)
+            seg = _augment_chain(vw[s0 * 320 : (s0 + n_f) * 320], rirs, reverb_prob=0.25 if is_sing else 0.18, tilt_prob=0.35, rng=rng)
             wavs[b, off_f * 320 : (off_f + n_f) * 320] = seg
             ys[b, off_f : off_f + n_f] = vy[s0 : s0 + n_f]
-            gain_db = float(rng.uniform(-18.0, -7.0)) if rng.random() < 0.20 else float(rng.uniform(-6.0, 4.0))
+            gain_db = float(rng.uniform(-20.0, -7.0)) if rng.random() < 0.22 else float(rng.uniform(-6.0, 4.0))
             wavs[b] = np.clip(wavs[b] * (10.0 ** (gain_db / 20.0)), -1.0, 1.0)
-            weights[b] = np.where(ys[b] > 0.5, 1.55 if is_sing else 1.45, 1.20)
-            mel_pitch[b] = float(rng.uniform(-2.5, 4.0)) if rng.random() < 0.22 else 0.0
-            time_stretch[b] = float(rng.uniform(1.3, 2.0)) if (is_sing and rng.random() < 0.28) else 1.0
+            weights[b] = np.where(ys[b] > 0.5, 1.65 if kind == "vs" else (1.55 if is_sing else 1.45), 1.30)
+            mel_pitch[b] = float(rng.uniform(-2.5, 3.5)) if rng.random() < 0.20 else 0.0
+            time_stretch[b] = float(rng.uniform(1.25, 1.9)) if (is_sing and rng.random() < 0.22) else 1.0
         else:
-            # Polyphonic vocal-over-BGM/noise (40%: 60% singing+BGM covering full anime/UTAU pitch range & [間奏] re-entries)
-            bed = _make_bgm_bed(pool, target_samples, rng) if rng.random() < 0.78 else _make_colored_noise(target_samples, rng)
+            bed = _make_bgm_bed(pool, target_samples, rng) if rng.random() < 0.80 else _make_colored_noise(target_samples, rng)
             bed = _augment_chain(bed, rirs, reverb_prob=0.12, tilt_prob=0.30, rng=rng)
-            is_sing = rng.random() < 0.60
-            src = pool["singing_clips"] if is_sing else pool["speech_clips"]
             voc_buf = np.zeros(target_samples, dtype=np.float32)
 
-            if rng.random() < 0.45:
-                gap_f = int(rng.integers(25, 85))
-                p1_max = max(35, (t50 - gap_f) // 2)
-                placements = [(int(rng.integers(0, 25)), p1_max)]
-                p2_start = placements[0][0] + placements[0][1] + gap_f
-                if p2_start + 30 < t50:
+            pat = rng.random()
+            if pat < 0.20 and t50 >= 300:
+                p_off = int(rng.integers(140, max(145, t50 - 95)))
+                placements = [(p_off, t50 - p_off)]
+            elif pat < 0.58:
+                gap_f = int(rng.integers(25, 90))
+                p1_max = max(45, (t50 - gap_f) // 2)
+                p1_off = int(rng.integers(0, 25))
+                placements = [(p1_off, p1_max)]
+                p2_start = p1_off + p1_max + gap_f
+                if p2_start + 35 < t50:
                     placements.append((p2_start, t50 - p2_start))
             else:
                 placements = [(None, None)]
 
             voc_active_rms_list = []
+            kinds_used = []
             for p_off, p_len in placements:
-                vw, vy = src[int(rng.integers(0, len(src)))]
-                vw, vy = vw.astype(np.float32), vy.astype(np.float32)
-                if rng.random() < (0.55 if is_sing else 0.35):
-                    vw, vy = _pitch_shift_wav_and_mask(vw, vy, float(rng.uniform(-3.0, 9.5 if is_sing else 5.0)))
+                vw, vy, kind = _pick_vocal(for_solo=False)
+                kinds_used.append(kind)
+                is_sing = kind != "speech"
+                if rng.random() < (0.48 if is_sing else 0.35):
+                    lo, hi = (-3.5, 6.0) if kind == "vs" else ((-3.0, 9.5) if kind == "lem" else (-3.0, 5.0))
+                    vw, vy = _pitch_shift_wav_and_mask(vw, vy, float(rng.uniform(lo, hi)))
+                nz = np.where(vy > 0.5)[0]
+                if len(nz) >= 15 and p_off is not None and p_off >= 120:
+                    s_trim = int(nz[0])
+                    vw = vw[s_trim * 320 :]
+                    vy = vy[s_trim:]
                 max_f = min(len(vy), len(vw) // 320)
                 if max_f < 15:
                     continue
                 if p_off is None:
-                    use_f = min(max_f, int(rng.integers(min(max_f, 70), min(max_f, t50 - 20) + 1))) if max_f > 70 else max_f
+                    use_f = min(max_f, int(rng.integers(min(max_f, 90), min(max_f, t50 - 15) + 1))) if max_f > 90 else max_f
                     off_f = int(rng.integers(0, max(1, t50 - use_f + 1)))
+                    s0 = int(rng.integers(0, max(1, max_f - use_f + 1)))
                 else:
                     use_f = min(max_f, p_len, t50 - p_off)
                     off_f = p_off
-                s0 = int(rng.integers(0, max(1, max_f - use_f + 1)))
-                seg = _augment_chain(vw[s0 * 320 : (s0 + use_f) * 320], rirs, reverb_prob=0.32 if is_sing else 0.18, tilt_prob=0.40, rng=rng)
-                voc_buf[off_f * 320 : (off_f + use_f) * 320] = seg
-                ys[b, off_f : off_f + use_f] = vy[s0 : s0 + use_f]
-                voc_active_rms_list.append(_rms_np(seg))
+                    s0 = 0 if p_off >= 120 else int(rng.integers(0, max(1, max_f - use_f + 1)))
+                seg_w = vw[s0 * 320 : (s0 + use_f) * 320]
+                seg_y = vy[s0 : s0 + use_f]
+                seg_w = _augment_chain(seg_w, rirs, reverb_prob=0.28 if is_sing else 0.18, tilt_prob=0.38, rng=rng)
+                voc_buf[off_f * 320 : (off_f + use_f) * 320] = seg_w
+                ys[b, off_f : off_f + use_f] = seg_y
+                voc_active_rms_list.append(_active_rms_np(seg_w, seg_y))
 
             voc_rms = float(np.mean(voc_active_rms_list)) if voc_active_rms_list else 0.1
-            snr_db = float(rng.uniform(-4.0, 14.0)) if is_sing else float(rng.uniform(-3.0, 14.0))
+            has_vs = "vs" in kinds_used
+            snr_db = float(rng.uniform(-4.0, 8.0)) if has_vs else float(rng.uniform(-4.0, 14.0))
             bed_scaled = bed * (voc_rms * (10.0 ** (-snr_db / 20.0)) / _rms_np(bed))
             wavs[b] = np.clip(normalize_speech_rms(voc_buf + bed_scaled) * (10.0 ** (float(rng.uniform(-6.0, 4.0)) / 20.0)), -1.0, 1.0)
-            weights[b] = np.where(ys[b] > 0.5, 1.55 if is_sing else 1.45, 1.65)
+            weights[b] = np.where(ys[b] > 0.5, 1.75 if has_vs else 1.65, 1.95 if vs_clips else 1.65)
         for t in range(1, t50):
             if ys[b, t] > 0.5 and ys[b, t - 1] < 0.5:
-                weights[b, t : min(t50, t + 4)] = np.maximum(weights[b, t : min(t50, t + 4)], 1.90)
+                weights[b, t : min(t50, t + 8)] = np.maximum(weights[b, t : min(t50, t + 8)], 2.00)
 
     return wavs, ys, weights, mel_pitch, time_stretch
 
@@ -341,13 +448,15 @@ def _mine_hard_train_negatives(gate: VocalGate, clips: list[np.ndarray], dev: to
 def main() -> int:
     ap = argparse.ArgumentParser(description="Train standalone causal ConvNeXt-TCN VocalGate on CPU/MPS.")
     ap.add_argument("--train-pool", type=Path, required=True, help="Pickle containing disjoint speech/singing/BGM/env pools")
+    ap.add_argument("--vocalset-zip", type=Path, default=None, help="Optional VocalSet11.zip (14 train singers / 2 val singers; 4 test singers excluded)")
     ap.add_argument("--out", type=Path, required=True, help="Output .pt checkpoint path")
     ap.add_argument("--dev-bundle", type=Path, default=None, help="Optional strictly-public DEV bundle for EMA checkpoint selection")
-    ap.add_argument("--steps", type=int, default=3200)
+    ap.add_argument("--steps", type=int, default=2000)
+    ap.add_argument("--t50", type=int, default=320)
     ap.add_argument("--batch-size", type=int, default=32)
-    ap.add_argument("--lr", type=float, default=1.5e-3)
-    ap.add_argument("--neg-focal", type=float, default=3.2)
-    ap.add_argument("--pos-focal", type=float, default=0.6)
+    ap.add_argument("--lr", type=float, default=6e-4)
+    ap.add_argument("--neg-focal", type=float, default=4.8)
+    ap.add_argument("--pos-focal", type=float, default=0.9)
     ap.add_argument("--mine-hard-negatives", action="store_true", help="Oversample hardest public-TRAIN instrumental clips")
     ap.add_argument("--seed", type=int, default=4041)
     ap.add_argument("--device", type=str, default="auto", choices=("auto", "cpu", "mps"))
@@ -363,6 +472,11 @@ def main() -> int:
     print(f"Training VocalGate on device={dev}, steps={args.steps}, batch={args.batch_size}", flush=True)
 
     pool = pickle.load(args.train_pool.open("rb"))
+    vs_val_clips: list[tuple[np.ndarray, np.ndarray, str]] = []
+    if args.vocalset_zip is not None:
+        vs_train, vs_val_clips = load_vocalset_train_val(args.vocalset_zip)
+        pool["vocalset_train"] = vs_train
+        print(f"Loaded VocalSet 14-singer train={len(vs_train)}, 2-singer val={len(vs_val_clips)} (4 test singers excluded)", flush=True)
     dev_data = None
     if args.dev_bundle is not None:
         raw_dev = pickle.load(args.dev_bundle.open("rb"))
@@ -372,7 +486,27 @@ def main() -> int:
             "sing": [(torch.from_numpy(extract_log_mel_np(normalize_speech_rms(w), norm="fixed", causal=True)[None]).to(dev), y) for w, y in raw_dev["sing"]],
             "sing_poly": [(torch.from_numpy(extract_log_mel_np(normalize_speech_rms(w), norm="fixed", causal=True)[None]).to(dev), y) for w, y in raw_dev["sing_poly"]],
         }
-        print(f"Loaded public DEV bundle: bgm={len(dev_data['bgm'])}, sp={len(dev_data['sp'])}, sing={len(dev_data['sing'])}, sing_poly={len(dev_data['sing_poly'])}", flush=True)
+        if vs_val_clips:
+            by_tag: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
+            for w, y, tag in vs_val_clips:
+                by_tag.setdefault(tag, []).append((w, y))
+            sel = [item for tag in sorted(by_tag) for item in by_tag[tag][:3]]
+            dev_data["vs_clean"] = [
+                (torch.from_numpy(extract_log_mel_np(normalize_speech_rms(w.astype(np.float32)), norm="fixed", causal=True)[None]).to(dev), y)
+                for w, y in sel
+            ]
+            vs_0db = []
+            for i, (w, y) in enumerate(sel):
+                wf = w.astype(np.float32)
+                bgm = raw_dev["bgm"][(i * 3) % len(raw_dev["bgm"])].astype(np.float32)
+                bed = np.tile(bgm, (len(wf) + len(bgm) - 1) // len(bgm))[: len(wf)]
+                mix = wf + bed * (_active_rms_np(wf, y) / _rms_np(bed))
+                pk = float(np.max(np.abs(mix)))
+                if pk > 0.98:
+                    mix *= 0.98 / pk
+                vs_0db.append((torch.from_numpy(extract_log_mel_np(normalize_speech_rms(mix), norm="fixed", causal=True)[None]).to(dev), y))
+            dev_data["vs_0db"] = vs_0db
+        print(f"Loaded public DEV bundle: { {k: len(v) for k, v in dev_data.items()} }", flush=True)
 
     cfg = VocalGateConfig()
     gate = VocalGate(cfg).to(dev)
@@ -391,7 +525,7 @@ def main() -> int:
     t0 = time.time()
     best_score = -1e9
     best_sd = None
-    t50 = 256
+    t50 = args.t50
     for step in range(1, args.steps + 1):
         gate.train()
         w_np, y_np, wt_np, mp_list, ts_list = sample_batch(pool, args.batch_size, t50, rng)
@@ -444,8 +578,17 @@ def main() -> int:
                 sp_r = 100.0 * float(np.mean(sp_ps >= 0.35))
                 sg_r = 100.0 * float(np.mean(sg_ps >= 0.35))
                 spoly_r = 100.0 * float(np.mean(spoly_ps >= 0.35))
-                score = 0.25 * sp_r + 0.25 * sg_r + 0.50 * spoly_r - 3.2 * fp50 - 3.5 * fp75
-                msg += f" | DEV BGM@50={fp50:4.2f}% @75={fp75:4.2f}% | Sp={sp_r:5.2f}% Sg={sg_r:5.2f}% PolySg={spoly_r:5.2f}% | sc={score:.2f}"
+                if "vs_clean" in dev_data and "vs_0db" in dev_data:
+                    with torch.no_grad():
+                        vsc_ps = np.concatenate([torch.sigmoid(ema_gate(m)[0]).cpu().numpy()[: len(y)][y > 0] for m, y in dev_data["vs_clean"]])
+                        vs0_ps = np.concatenate([torch.sigmoid(ema_gate(m)[0]).cpu().numpy()[: len(y)][y > 0] for m, y in dev_data["vs_0db"]])
+                    vsc_r = 100.0 * float(np.mean(vsc_ps >= 0.35))
+                    vs0_r = 100.0 * float(np.mean(vs0_ps >= 0.35))
+                    score = 0.15 * sp_r + 0.15 * sg_r + 0.25 * spoly_r + 0.25 * vsc_r + 0.20 * vs0_r - 4.0 * fp50 - 4.0 * fp75
+                    msg += f" | DEV BGM@50={fp50:4.2f}% @75={fp75:4.2f}% | Sp={sp_r:5.2f}% Sg={sg_r:5.2f}% Poly={spoly_r:5.2f}% VSc={vsc_r:5.2f}% VS0={vs0_r:5.2f}% | sc={score:.2f}"
+                else:
+                    score = 0.25 * sp_r + 0.25 * sg_r + 0.50 * spoly_r - 3.2 * fp50 - 3.5 * fp75
+                    msg += f" | DEV BGM@50={fp50:4.2f}% @75={fp75:4.2f}% | Sp={sp_r:5.2f}% Sg={sg_r:5.2f}% PolySg={spoly_r:5.2f}% | sc={score:.2f}"
                 if score > best_score:
                     best_score = score
                     best_sd = {k: v.detach().cpu().clone() for k, v in ema_gate.state_dict().items()}
