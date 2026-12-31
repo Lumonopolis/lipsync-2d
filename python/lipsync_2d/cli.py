@@ -20,6 +20,13 @@ from lipsync_2d.decode import (
     decode_openness_cues,
 )
 from lipsync_2d.numpy_infer import NumpyLipSyncModel, load_wav_mono_16k_np
+from lipsync_2d.performance import (
+    PerformanceConfig,
+    export_performance_aviutl2_object,
+    export_performance_blender_py,
+    export_performance_motion3_json,
+    load_score_performance,
+)
 from lipsync_2d.scores import SCORE_EXTENSIONS, is_score_file, load_score_file
 from lipsync_2d.exporters import (
     export_after_effects_jsx,
@@ -598,10 +605,67 @@ def _run_batch(argv: list[str]) -> int:
     return 0 if failures == 0 else 1
 
 
+def build_perf_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="lipsync-2d perf",
+        description="Export full vocal-synth score performance curves (.svp / .ustx) to Live2D, Blender 5.2, or AviUtl2.",
+    )
+    parser.add_argument("input_score", type=Path, help="Input vocal-synth score (.svp, .ustx, .ust, .vsqx, .lab)")
+    parser.add_argument(
+        "-f",
+        "--exportFormat",
+        dest="export_format",
+        choices=("motion3", "blender", "aviutl2"),
+        default="motion3",
+        help="Output format (motion3, blender, aviutl2)",
+    )
+    parser.add_argument("-o", "--output", type=Path, default=None, help="Output file path (default: stdout)")
+    parser.add_argument("--fps", type=float, default=30.0, help="Target scene FPS (default: 30)")
+    parser.add_argument("--track", type=str, default=None, help="Track index or name for multi-track scores")
+    parser.add_argument("--intensity", type=float, default=1.0, help="Expression amplitude multiplier (default: 1.0)")
+    parser.add_argument("--object-name", type=str, default="CharacterHead", help="Target Blender object name")
+    parser.add_argument("--apply-transform", action="store_true", help="Also key Blender rotation_euler X/Y")
+    parser.add_argument("--linear", action="store_true", help="Use Linear segments instead of Bezier in motion3")
+    return parser
+
+
+def _run_perf(argv: list[str]) -> int:
+    parser = build_perf_parser()
+    args = parser.parse_args(argv)
+    if not args.input_score.exists():
+        print(f"Error: input score not found: {args.input_score}", file=sys.stderr)
+        return 2
+    try:
+        cfg = PerformanceConfig(intensity=float(args.intensity))
+        perf = load_score_performance(args.input_score, track=args.track, config=cfg)
+        if args.export_format == "motion3":
+            text = export_performance_motion3_json(perf, fps=args.fps, use_bezier=not args.linear)
+        elif args.export_format == "blender":
+            text = export_performance_blender_py(
+                perf,
+                fps=args.fps,
+                object_name=args.object_name,
+                apply_transform=bool(args.apply_transform),
+            )
+        else:
+            text = export_performance_aviutl2_object(perf, fps=args.fps)
+        if args.output is not None:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(text, encoding="utf-8")
+        else:
+            sys.stdout.write(text)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "batch":
         return _run_batch(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "perf":
+        return _run_perf(raw_argv[1:])
 
     parser = build_parser()
     args = parser.parse_args(raw_argv)
