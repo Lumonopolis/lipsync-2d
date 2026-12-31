@@ -47,7 +47,7 @@ except ImportError:
 
     Krita = None  # type: ignore[assignment]
 
-from .document import MouthSource, apply_cues_to_document, detect_document_audio, find_mouth_sources
+from .document import apply_cues_to_document, detect_document_audio, find_mouth_sources, release_mouth_sources
 from .engine import analyze_audio_file
 
 _MODE_TAGS: dict[str, str] = {
@@ -61,7 +61,7 @@ class LipSync2DDocker(_KritaDockWidgetBase):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("LipSync 2D")
-        self._sources: list[MouthSource] = []
+        self._source_specs: list[tuple[str, str]] = []
         self._last_doc_key: str | None = None
 
         root = QWidget(self)
@@ -127,7 +127,14 @@ class LipSync2DDocker(_KritaDockWidgetBase):
             return None
         return Krita.instance().activeDocument()
 
-    def canvasChanged(self, _canvas: Any) -> None:
+    def canvasChanged(self, canvas: Any) -> None:
+        if canvas is None:
+            self._source_specs.clear()
+            self._last_doc_key = None
+            self.mouth_combo.clear()
+            self.mouth_combo.addItem("No mouth group (X..H / あ..お / 閉..大)")
+            self.audio_edit.clear()
+            return
         self._refresh_sources()
         doc = self._active_document()
         if doc is None:
@@ -148,14 +155,16 @@ class LipSync2DDocker(_KritaDockWidgetBase):
 
     def _refresh_sources(self) -> None:
         doc = self._active_document()
-        self._sources = find_mouth_sources(doc) if doc is not None else []
+        sources = find_mouth_sources(doc) if doc is not None else []
+        self._source_specs = [(src.label, src.mode) for src in sources]
+        release_mouth_sources(sources)
         prev_label = self.mouth_combo.currentText()
         self.mouth_combo.clear()
-        if not self._sources:
+        if not self._source_specs:
             self.mouth_combo.addItem("No mouth group (X..H / あ..お / 閉..大)")
         else:
-            for src in self._sources:
-                self.mouth_combo.addItem(f"{src.label}{_MODE_TAGS.get(src.mode, '')}")
+            for lbl, mode in self._source_specs:
+                self.mouth_combo.addItem(f"{lbl}{_MODE_TAGS.get(mode, '')}")
             idx = self.mouth_combo.findText(prev_label)
             if idx >= 0:
                 self.mouth_combo.setCurrentIndex(idx)
@@ -176,8 +185,10 @@ class LipSync2DDocker(_KritaDockWidgetBase):
             QMessageBox.warning(self, "LipSync 2D", "Open an animated document first.")
             return
 
-        self._refresh_sources()
-        if not self._sources:
+        sources = find_mouth_sources(doc)
+        self._source_specs = [(src.label, src.mode) for src in sources]
+        if not sources:
+            release_mouth_sources(sources)
             QMessageBox.warning(
                 self,
                 "LipSync 2D",
@@ -187,12 +198,14 @@ class LipSync2DDocker(_KritaDockWidgetBase):
 
         audio_path = self.audio_edit.text().strip() or detect_document_audio(doc)
         if not audio_path:
+            release_mouth_sources(sources)
             QMessageBox.warning(self, "LipSync 2D", "Choose an audio file or attach audio to the timeline.")
             return
         self.audio_edit.setText(audio_path)
 
-        idx = max(0, min(self.mouth_combo.currentIndex(), len(self._sources) - 1))
-        source = self._sources[idx]
+        idx = max(0, min(self.mouth_combo.currentIndex(), len(sources) - 1))
+        source = sources[idx]
+        release_mouth_sources(sources, keep=source)
         denoise = str(self.denoise_combo.currentData() or "auto")
         start_frame = int(self.start_spin.value())
 
@@ -216,4 +229,5 @@ class LipSync2DDocker(_KritaDockWidgetBase):
         except Exception as exc:
             QMessageBox.warning(self, "LipSync 2D", str(exc))
         finally:
+            release_mouth_sources([source])
             self.generate_btn.setEnabled(True)

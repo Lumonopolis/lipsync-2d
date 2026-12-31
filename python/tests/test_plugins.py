@@ -922,4 +922,54 @@ def test_krita_extends_clip_range_before_writing_and_verifies_readback() -> None
         assert out_node.pixelDataAtTime(0, 0, 1, 1, fr) == expected_px
 
 
+def test_krita_releases_child_nodes_wrappers_for_clean_shutdown() -> None:
+    """Regression for Krita 5.3.3 macOS KisTileDataStore SIGABRT when Node.childNodes() wrappers leak."""
+    from krita_lipsync_2d.document import release_mouth_sources  # type: ignore[import-not-found]
+
+    spawned: list[_WrapperNode] = []
+
+    class _WrapperNode:
+        def __init__(self, target: _MockKritaNode, *, from_children: bool = False) -> None:
+            self._t = target
+            self.from_children = from_children
+            self.deleted = False
+            if from_children:
+                spawned.append(self)
+
+        def deleteLater(self) -> None:
+            self.deleted = True
+
+        def childNodes(self) -> list[_WrapperNode]:
+            return [_WrapperNode(c, from_children=True) for c in self._t.childNodes()]
+
+        def __getattr__(self, name: str):
+            return getattr(self._t, name)
+
+    doc = _MockKritaDoc(w=4, h=4, fps=24)
+    root = doc.rootNode()
+    bg = doc.createNode("Background", "paintlayer")
+    root.addChildNode(bg, None)
+    grp = doc.createNode("口", "grouplayer")
+    root.addChildNode(grp, None)
+    for name in ("閉", "小", "中", "大", "extra_note"):
+        n = doc.createNode(name, "paintlayer")
+        grp.addChildNode(n, None)
+        n.setPixelData(bytes([20, 40, 60, 255]) * 16, 0, 0, 4, 4)
+
+    orig_root_fn = doc.rootNode
+    doc.rootNode = lambda: _WrapperNode(orig_root_fn(), from_children=False)  # type: ignore[method-assign]
+    sources = find_mouth_sources(doc)
+    kept_ids = {id(s.node) for s in sources}
+    assert spawned, "Expected childNodes() wrappers to be created"
+    assert all(w.deleted for w in spawned if id(w) not in kept_ids)
+    assert all(not w.deleted for w in spawned if id(w) in kept_ids)
+
+    cues = [MouthCue(0.0, 0.5, "X"), MouthCue(0.5, 1.0, "D")]
+    n_written = apply_cues_to_document(doc, cues, sources[0], start_frame=0, duration_s=1.0)
+    assert n_written == 2
+    release_mouth_sources(sources)
+    assert all(w.deleted for w in spawned), "Unreleased childNodes() wrapper leaked!"
+
+
+
 

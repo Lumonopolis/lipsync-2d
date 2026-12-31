@@ -68,6 +68,25 @@ class MouthSource:
     mode: str = "rhubarb"  # "rhubarb" | "anime" | "openness4" | "openness3"
 
 
+def release_node(node: Any) -> None:
+    """Release a Krita libkis Node QObject wrapper so childNodes() never leaks KisNodeSP tiles at shutdown."""
+    if node is not None and hasattr(node, "deleteLater"):
+        try:
+            node.deleteLater()
+        except Exception:
+            pass
+
+
+def release_mouth_sources(sources: list[MouthSource], *, keep: MouthSource | None = None) -> None:
+    """Release Krita libkis Node wrappers held by MouthSource entries (except optional kept source)."""
+    keep_id = id(keep.node) if (keep is not None and keep.node is not None) else None
+    seen: set[int] = set()
+    for src in sources:
+        if src.node is not None and id(src.node) != keep_id and id(src.node) not in seen:
+            seen.add(id(src.node))
+            release_node(src.node)
+
+
 def same_node(a: Any, b: Any) -> bool:
     """Safely compare two Krita Node wrappers without relying on Python `is` identity."""
     if a is None or b is None:
@@ -317,13 +336,21 @@ def is_anime_source(source: MouthSource) -> bool:
         return True
     if source.kind != "group" or source.node is None or not hasattr(source.node, "childNodes"):
         return False
-    names = [str(c.name()) for c in source.node.childNodes()]
+    children = list(source.node.childNodes())
+    names = [str(c.name()) for c in children]
+    for c in children:
+        release_node(c)
     return (not _is_preston_blair_group(names)) and _is_anime_vowel_group(names)
 
 
 def detect_group_mode(group_node: Any) -> str:
     """Return detected mouth mode ('rhubarb', 'anime', 'openness4', or 'openness3') for a Krita Group Layer."""
-    mode, _ = _match_group_children_with_mode(group_node)
+    mode, matched = _match_group_children_with_mode(group_node)
+    seen: set[int] = set()
+    for n in matched.values():
+        if id(n) not in seen:
+            seen.add(id(n))
+            release_node(n)
     return mode
 
 
@@ -350,7 +377,12 @@ def _match_group_children_with_mode(group_node: Any) -> tuple[str, dict[str, Any
             if key and key not in anime_by_key:
                 anime_by_key[key] = child
         rhubarb_to_v = {"X": "N", "A": "N", "B": "i", "C": "e", "D": "a", "E": "o", "F": "u", "G": "u", "H": "i"}
-        return "anime", {r_shape: anime_by_key[v] for r_shape, v in rhubarb_to_v.items() if v in anime_by_key}
+        res = {r_shape: anime_by_key[v] for r_shape, v in rhubarb_to_v.items() if v in anime_by_key}
+        kept = {id(v) for v in res.values()}
+        for c in children:
+            if id(c) not in kept:
+                release_node(c)
+        return "anime", res
 
     pb_map = {
         "rest": "X",
@@ -374,12 +406,24 @@ def _match_group_children_with_mode(group_node: Any) -> tuple[str, dict[str, Any
         if shape and shape not in matched:
             matched[shape] = child
     if len(matched) >= 2:
+        kept = {id(v) for v in matched.values()}
+        for c in children:
+            if id(c) not in kept:
+                release_node(c)
         return "rhubarb", matched
 
     open_mode, open_matched = _match_openness_children(group_node, children)
     if open_mode and open_matched:
+        kept = {id(v) for v in open_matched.values()}
+        for c in children:
+            if id(c) not in kept:
+                release_node(c)
         return open_mode, open_matched
 
+    kept = {id(v) for v in matched.values()}
+    for c in children:
+        if id(c) not in kept:
+            release_node(c)
     return "rhubarb", matched
 
 
@@ -408,29 +452,38 @@ def find_mouth_sources(doc: Any) -> list[MouthSource]:
     sources: list[MouthSource] = []
 
     for node in _iter_nodes_preorder(root):
+        kept = False
         ntype = str(node.type()) if hasattr(node, "type") else ""
         if ntype == "grouplayer":
             mode, mapping = _match_group_children_with_mode(node)
             if len(mapping) >= 2:
                 ordered = tuple(s for s in RHUBARB_SHAPES if s in mapping)
                 sources.append(MouthSource(label=str(node.name()), kind="group", node=node, matched_shapes=ordered, mode=mode))
+                kept = True
+            seen_m: set[int] = set()
+            for child_node in mapping.values():
+                if id(child_node) not in seen_m:
+                    seen_m.add(id(child_node))
+                    release_node(child_node)
         elif ntype == "paintlayer" and hasattr(node, "animated") and node.animated():
-            if str(node.name()) == "Mouth (LipSync)":
-                continue
-            frames_present = tuple(
-                RHUBARB_SHAPES[i]
-                for i in range(len(RHUBARB_SHAPES))
-                if hasattr(node, "hasKeyframeAtTime") and node.hasKeyframeAtTime(i)
-            )
-            if len(frames_present) >= 2:
-                sources.append(
-                    MouthSource(
-                        label=f"{node.name()} (frames 0–8)",
-                        kind="animated",
-                        node=node,
-                        matched_shapes=frames_present,
-                    )
+            if str(node.name()) != "Mouth (LipSync)":
+                frames_present = tuple(
+                    RHUBARB_SHAPES[i]
+                    for i in range(len(RHUBARB_SHAPES))
+                    if hasattr(node, "hasKeyframeAtTime") and node.hasKeyframeAtTime(i)
                 )
+                if len(frames_present) >= 2:
+                    sources.append(
+                        MouthSource(
+                            label=f"{node.name()} (frames 0–8)",
+                            kind="animated",
+                            node=node,
+                            matched_shapes=frames_present,
+                        )
+                    )
+                    kept = True
+        if not kept:
+            release_node(node)
     return sources
 
 
@@ -489,8 +542,15 @@ def _extract_mouth_buffers(doc: Any, source: MouthSource) -> dict[str, bytes]:
     raw_map: dict[str, bytes] = {}
     if source.kind == "group":
         children = match_group_children(source.node)
-        for shape, node in children.items():
-            raw_map[shape] = _read_node_pixels(node, W, H)
+        try:
+            for shape, node in children.items():
+                raw_map[shape] = _read_node_pixels(node, W, H)
+        finally:
+            seen_c: set[int] = set()
+            for node in children.values():
+                if id(node) not in seen_c:
+                    seen_c.add(id(node))
+                    release_node(node)
     elif source.kind == "animated":
         node = source.node
         for idx, shape in enumerate(RHUBARB_SHAPES):
@@ -542,10 +602,13 @@ def dedupe_cues_to_frames(cues: list[MouthCue], fps: float, start_frame: int = 0
 
 
 def _find_child_by_name(parent: Any, name: str) -> Any | None:
+    found = None
     for child in parent.childNodes():
-        if str(child.name()) == name:
-            return child
-    return None
+        if found is None and str(child.name()) == name:
+            found = child
+        else:
+            release_node(child)
+    return found
 
 
 def apply_cues_to_document(
@@ -572,6 +635,8 @@ def apply_cues_to_document(
 
     orig_time = int(doc.currentTime()) if hasattr(doc, "currentTime") else 0
     orig_active = doc.activeNode() if hasattr(doc, "activeNode") else None
+    out_node: Any = None
+    out_node_from_children = False
 
     try:
         buffers = _extract_mouth_buffers(doc, source)
@@ -595,17 +660,17 @@ def apply_cues_to_document(
             process_events_fn()
 
         root = doc.rootNode()
-        parent = (
-            source.node.parentNode()
-            if hasattr(source.node, "parentNode") and source.node.parentNode() is not None
-            else root
-        )
+        parent_node = source.node.parentNode() if hasattr(source.node, "parentNode") else None
+        parent = parent_node if parent_node is not None else root
 
         out_node = _find_child_by_name(parent, output_layer_name)
         if out_node is not None and int(start_frame) == 0 and not same_node(out_node, source.node):
             if hasattr(parent, "removeChildNode"):
                 parent.removeChildNode(out_node)
+                release_node(out_node)
                 out_node = None
+        if out_node is not None:
+            out_node_from_children = True
 
         if out_node is None:
             out_node = doc.createNode(output_layer_name, "paintlayer")
@@ -666,6 +731,8 @@ def apply_cues_to_document(
                 pass
         if hasattr(doc, "setCurrentTime"):
             doc.setCurrentTime(orig_time)
+        if out_node_from_children and out_node is not None:
+            release_node(out_node)
         if hasattr(doc, "refreshProjection"):
             doc.refreshProjection()
 
