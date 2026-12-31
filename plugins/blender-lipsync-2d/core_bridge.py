@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .core.decode import MouthCue, decode_anime_cues
     from .core.numpy_infer import (
         AnalysisResult,
         NumpyLipSyncModel,
@@ -18,6 +19,7 @@ try:
     from .core.scores import is_score_file, load_score_file
     from .core.visemes import ANIME_VOWELS, OCULUS_VISEMES, RHUBARB_SHAPES, RHUBARB_TO_ANIME_VOWEL
 except ImportError:
+    from lipsync_2d.decode import MouthCue, decode_anime_cues
     from lipsync_2d.numpy_infer import (
         AnalysisResult,
         NumpyLipSyncModel,
@@ -71,6 +73,7 @@ def clear_model_cache() -> None:
 __all__ = [
     "ANIME_VOWELS",
     "AnalysisResult",
+    "MouthCue",
     "NumpyLipSyncModel",
     "OCULUS_VISEMES",
     "RHUBARB_SHAPES",
@@ -78,6 +81,7 @@ __all__ = [
     "analyze_audio_np",
     "analyze_wav_np",
     "clear_model_cache",
+    "decode_anime_cues",
     "get_model",
     "is_score_file",
     "load_score_file",

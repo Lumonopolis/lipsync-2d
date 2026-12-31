@@ -34,6 +34,10 @@ AGC_MIN_SPEECH_RMS = 0.005
 AGC_MAX_GAIN = 10.0
 
 RHUBARB_SHAPES: tuple[str, ...] = ("X", "A", "B", "C", "D", "E", "F", "G", "H")
+ANIME_CANONICAL_RHUBARB: tuple[str, ...] = ("X", "D", "B", "F", "C", "E")
+ANIME_VOWEL_TO_RHUBARB: dict[str, str] = {"N": "X", "a": "D", "i": "B", "u": "F", "e": "C", "o": "E"}
+DEFAULT_SWITCH_PENALTY: float = 0.8
+_RHUBARB_OPEN_VOWELS: tuple[int, ...] = (3, 4, 5, 6, 8)
 _GUID_PCM = b"\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
 _GUID_IEEE_FLOAT = b"\x03\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
 
@@ -551,7 +555,7 @@ def _normalize_rms(wav: array) -> array:
 
 
 def _decode_cues_stdlib(
-    r9_logits: array,
+    logits: array,
     n_frames: int,
     *,
     rms_db: list[float],
@@ -559,24 +563,48 @@ def _decode_cues_stdlib(
     soft_ns: list[bool],
     denoise_strength: float,
     total_duration: float,
-    switch_penalty: float = 1.2,
+    switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
+    anime: bool = False,
 ) -> list[MouthCue]:
     if n_frames == 0:
         return []
 
-    probs: list[list[float]] = []
-    for t in range(n_frames):
-        base = t * 9
-        row = [float(r9_logits[base + c]) for c in range(9)]
-        if denoise_strength > 0.01:
-            row[0] += 0.35 * denoise_strength
-            if t < len(soft_ns) and soft_ns[t]:
-                row[0] += 1.6 * denoise_strength
-        mx = max(row)
-        exps = [math.exp(v - mx) for v in row]
-        s = sum(exps)
-        probs.append([e / s for e in exps])
+    if anime:
+        n_classes = 6
+        labels = ANIME_CANONICAL_RHUBARB
+        protected_cls = 0
+        probs: list[list[float]] = []
+        for t in range(n_frames):
+            base = t * 15
+            row15 = [float(logits[base + c]) for c in range(15)]
+            if denoise_strength > 0.01:
+                row15[0] += 0.35 * denoise_strength
+                if t < len(soft_ns) and soft_ns[t]:
+                    row15[0] += 1.6 * denoise_strength
+            mx = max(row15)
+            exps = [math.exp(v - mx) for v in row15]
+            s = sum(exps)
+            p15 = [e / s for e in exps]
+            raw6 = [p15[0] + p15[1], p15[10], p15[12], p15[14], p15[11], p15[13]]
+            denom = max(sum(raw6), 1e-6)
+            probs.append([v / denom for v in raw6])
+    else:
+        n_classes = 9
+        labels = RHUBARB_SHAPES
+        protected_cls = 1
+        probs = []
+        for t in range(n_frames):
+            base = t * 9
+            row = [float(logits[base + c]) for c in range(9)]
+            if denoise_strength > 0.01:
+                row[0] += 0.35 * denoise_strength
+                if t < len(soft_ns) and soft_ns[t]:
+                    row[0] += 1.6 * denoise_strength
+            mx = max(row)
+            exps = [math.exp(v - mx) for v in row]
+            s = sum(exps)
+            probs.append([e / s for e in exps])
 
     eff_rms = list(rms_db[:n_frames])
     if len(eff_rms) < n_frames:
@@ -590,11 +618,10 @@ def _decode_cues_stdlib(
     eff_enter = 0.65
     eff_exit = 0.45
     if denoise_strength > 0.01:
-        eff_switch = switch_penalty + denoise_strength * (1.6 - 1.2)
+        eff_switch = switch_penalty + denoise_strength * 0.4
         eff_enter = 0.65 + denoise_strength * (0.52 - 0.65)
         eff_exit = 0.45 + denoise_strength * (0.58 - 0.45)
 
-    # Silence hysteresis
     sil_mask = [False] * n_frames
     in_sil = True
     for t in range(n_frames):
@@ -609,28 +636,46 @@ def _decode_cues_stdlib(
                 in_sil = True
         sil_mask[t] = in_sil
 
-    # Exact Viterbi decoding
-    dp = [[0.0] * 9 for _ in range(n_frames)]
-    bptr = [[0] * 9 for _ in range(n_frames)]
+    pen: list[list[float]] | None = None
+    if not anime:
+        pen = [[0.0 if p == c else eff_switch for c in range(9)] for p in range(9)]
+        for v in _RHUBARB_OPEN_VOWELS:
+            pen[2][v] = eff_switch * 0.25
+            pen[v][2] = eff_switch * 0.50
+
+    dp = [[0.0] * n_classes for _ in range(n_frames)]
+    bptr = [[0] * n_classes for _ in range(n_frames)]
     for t in range(n_frames):
         if sil_mask[t]:
-            lp = [-12.0] * 9
+            lp = [-12.0] * n_classes
             lp[0] = 0.0
         else:
-            lp = [math.log(max(1e-6, probs[t][c])) for c in range(9)]
+            lp = [math.log(max(1e-6, probs[t][c])) for c in range(n_classes)]
             lp[0] = min(lp[0], -4.0)
         if t == 0:
             dp[0] = lp
+        elif pen is not None:
+            prev = dp[t - 1]
+            for c in range(n_classes):
+                best_p = 0
+                best_v = prev[0] - pen[0][c]
+                for p in range(1, n_classes):
+                    cand = prev[p] - pen[p][c]
+                    if cand > best_v:
+                        best_v = cand
+                        best_p = p
+                dp[t][c] = best_v + lp[c]
+                bptr[t][c] = best_p
         else:
             prev = dp[t - 1]
             best_idx = 0
             best_val = prev[0]
-            for c in range(1, 9):
+            for c in range(1, n_classes):
                 if prev[c] > best_val:
                     best_val = prev[c]
                     best_idx = c
             sw = best_val - eff_switch
-            for c in range(9):
+            for c in range(n_classes):
                 if prev[c] >= sw:
                     dp[t][c] = prev[c] + lp[c]
                     bptr[t][c] = c
@@ -640,11 +685,10 @@ def _decode_cues_stdlib(
 
     path = [0] * n_frames
     last = dp[-1]
-    path[-1] = max(range(9), key=lambda c: last[c])
+    path[-1] = max(range(n_classes), key=lambda c: last[c])
     for t in range(n_frames - 1, 0, -1):
         path[t - 1] = bptr[t][path[t]]
 
-    # Merge short segments (< min_duration_ms; plosive A=1 protected at 20 ms)
     frame_dt = 0.02
     min_frames = max(1, int(round((min_duration_ms / 1000.0) / frame_dt)))
     prot_frames = 1
@@ -660,7 +704,7 @@ def _decode_cues_stdlib(
         best_i = -1
         best_len = 10**9
         for idx, (s, e, cls) in enumerate(segs):
-            req = prot_frames if cls == 1 else min_frames
+            req = prot_frames if cls == protected_cls else min_frames
             if (e - s) < req and (e - s) < best_len:
                 best_len = e - s
                 best_i = idx
@@ -695,7 +739,7 @@ def _decode_cues_stdlib(
         t_end = round(e * frame_dt, 4)
         if idx == len(segs) - 1 and total_duration > s * frame_dt:
             t_end = round(float(total_duration), 4)
-        cues.append(MouthCue(start=t_start, end=t_end, value=RHUBARB_SHAPES[cls]))
+        cues.append(MouthCue(start=t_start, end=t_end, value=labels[cls]))
     return cues
 
 
@@ -704,8 +748,9 @@ def analyze_wav_native(
     audio_path: str | Path,
     *,
     denoise: str = "auto",
-    switch_penalty: float = 1.2,
+    switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
+    anime: bool = False,
 ) -> tuple[list[MouthCue], float]:
     """Run full zero-NumPy audio -> Mel/denoise -> CausalConvNeXt -> Viterbi cues pipeline."""
     wav_raw, sr = load_audio_mono_f32(audio_path)
@@ -863,9 +908,9 @@ def analyze_wav_native(
             mel_flat[idx] = (math.log(max(row[b], 0.0) + LOG_EPS) - DEFAULT_MEL_MEAN) * inv_std
             idx += 1
 
-    _v15, r9, _mc, n_out = engine.forward(mel_flat, n_t)
+    v15, r9, _mc, n_out = engine.forward(mel_flat, n_t)
     cues = _decode_cues_stdlib(
-        r9,
+        v15 if anime else r9,
         n_out,
         rms_db=rms_db,
         hard_ns=hard_ns,
@@ -874,6 +919,7 @@ def analyze_wav_native(
         total_duration=duration,
         switch_penalty=switch_penalty,
         min_duration_ms=min_duration_ms,
+        anime=anime,
     )
     return cues, duration
 
@@ -886,6 +932,7 @@ def analyze_audio_file(
     *,
     denoise: str = "auto",
     weights_path: str | Path | None = None,
+    anime: bool = False,
 ) -> tuple[list[MouthCue], float]:
     """Run offline lip-sync from audio (C11/NumPy) or vocal-synth score (.ustx/.svp/.ust/.vsqx/.lab)."""
     p = Path(audio_path)
@@ -895,6 +942,13 @@ def analyze_audio_file(
         except ImportError:
             from lipsync_2d.scores import load_score_file
         tl = load_score_file(p)
+        if anime and len(tl.viseme15_probs) > 0:
+            try:
+                from .core.decode import decode_anime_cues
+            except ImportError:
+                from lipsync_2d.decode import decode_anime_cues
+            a_cues = decode_anime_cues(tl.viseme15_probs, total_duration=tl.duration)
+            return [MouthCue(c.start, c.end, ANIME_VOWEL_TO_RHUBARB.get(c.value, "X")) for c in a_cues], tl.duration
         return [MouthCue(c.start, c.end, c.value) for c in tl.cues], tl.duration
 
     w_path = resolve_weights_path(weights_path)
@@ -905,7 +959,7 @@ def analyze_audio_file(
         if eng is None:
             eng = NativeLipSyncEngine(lib, w_path)
             _ENGINE_CACHE[f"c11:{key}"] = eng
-        return analyze_wav_native(eng, audio_path, denoise=denoise)
+        return analyze_wav_native(eng, audio_path, denoise=denoise, anime=anime)
 
     # Pure-NumPy fallback when running on an architecture without a prebuilt C11 binary
     try:
@@ -919,6 +973,8 @@ def analyze_audio_file(
             model = NumpyLipSyncModel.from_npz(w_path)
             _ENGINE_CACHE[f"np:{key}"] = model
         res = analyze_wav_np(model, audio_path, denoise=denoise)  # type: ignore[arg-type]
+        if anime and res.anime_cues is not None:
+            return [MouthCue(c.start, c.end, ANIME_VOWEL_TO_RHUBARB.get(c.value, "X")) for c in res.anime_cues], res.duration
         return [MouthCue(c.start, c.end, c.value) for c in res.cues], res.duration
     except ImportError as exc:
         raise RuntimeError(

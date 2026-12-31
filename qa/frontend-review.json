@@ -17,7 +17,7 @@
           "action": "Open EN with local models",
           "assertions": [
             "Offline, streaming and WASM resources loaded",
-            "35 cues",
+            "36 cues",
             "Controls visible without horizontal scrolling"
           ],
           "status": "pass"
@@ -27,7 +27,7 @@
           "assertions": [
             "One frame at 24 fps",
             "Three columns with 20, 50 and 40 rows",
-            "All 35 cue letters at every rate"
+            "All 36 cue letters at every rate"
           ],
           "status": "pass"
         },
@@ -44,7 +44,7 @@
           "action": "Select cue 2, swap to G, drag boundary 3, scrub, split, merge, undo and redo",
           "assertions": [
             "Contiguous boundary",
-            "35 to 36 to 35 cues",
+            "36 to 37 to 36 cues",
             "Redo preserves edit"
           ],
           "status": "pass",
@@ -118,8 +118,8 @@
           "assertions": [
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
-            "SING <=1.50 ms/frame on desktop",
-            "sing_demo 48 -> 36 -> 48 and ja_demo 35 -> 32 -> 35 restored exactly",
+            "SING <=0.70 ms/frame on desktop",
+            "sing_demo 52 -> 41 -> 52 and ja_demo 35 -> 34 -> 35 restored exactly",
             "Manual edits preserved across preset switches; Reset restores active preset"
           ],
           "status": "pass"
@@ -172,7 +172,7 @@
           "action": "Open EN with local models",
           "assertions": [
             "Offline, streaming and WASM resources loaded",
-            "35 cues",
+            "36 cues",
             "Controls visible without horizontal scrolling"
           ],
           "status": "pass"
@@ -182,7 +182,7 @@
           "assertions": [
             "One frame at 24 fps",
             "Three columns with 20, 50 and 40 rows",
-            "All 35 cue letters at every rate"
+            "All 36 cue letters at every rate"
           ],
           "status": "pass"
         },
@@ -199,7 +199,7 @@
           "action": "Select cue 2, swap to G, drag boundary 3, scrub, split, merge, undo and redo",
           "assertions": [
             "Contiguous boundary",
-            "35 to 36 to 35 cues",
+            "36 to 37 to 36 cues",
             "Redo preserves edit"
           ],
           "status": "pass",
@@ -273,8 +273,8 @@
           "assertions": [
             "DELIVER SENT and NOTES cleared on scene switch",
             "6 Japanese kana flashcards rendered",
-            "SING <=1.50 ms/frame on desktop",
-            "sing_demo 48 -> 36 -> 48 and ja_demo 35 -> 32 -> 35 restored exactly",
+            "SING <=0.70 ms/frame on desktop",
+            "sing_demo 52 -> 41 -> 52 and ja_demo 35 -> 34 -> 35 restored exactly",
             "Manual edits preserved across preset switches; Reset restores active preset"
           ],
           "status": "pass"
@@ -316,79 +316,79 @@
   "exports": {
     "png-zip": {
       "file": "hello_studio_24fps_png.zip",
-      "bytes": 1919273,
-      "sha256": "d8fcc4b0b362445968164e9108840657e37366c8770bd03f00a647a7aacbc180",
+      "bytes": 1915138,
+      "sha256": "3428a4241064890283054c16c9d9ebb098b7f77fc5bc22e0b40d8bbc5354d291",
       "frames": 99,
       "rgba_transparent": true
     },
     "ae": {
       "file": "hello_studio_ae.jsx",
-      "bytes": 2846,
-      "sha256": "d694c34ebfab2db01e5947d4b3ee29d4d76658883d7ea3ad49bbd6171ed80375"
+      "bytes": 2866,
+      "sha256": "adb329f26f66175995cc7449f8640cb851c3eda89663caea01911dc335bd646b"
     },
     "moho": {
       "file": "hello_studio.dat",
-      "bytes": 181,
-      "sha256": "a728a7034f0ac1d7f83284c703dde873b11d439435215d587080daa6237d9e1f"
+      "bytes": 186,
+      "sha256": "71433a5dcadb7d8d93dc840c8fa3e8b84e88a1d280283b48f3ece8614d244d92"
     },
     "spine": {
       "file": "hello_studio_spine.json",
-      "bytes": 4511,
-      "sha256": "99fbc882cb9a1638780c5da0e2ca53a348bdb41cce6ddb2faf009587a07f7a6e"
+      "bytes": 4597,
+      "sha256": "9a8425741abcebbcde6ecef239a41d9dacd74b4a8150e7fd693905e61c597eca"
     },
     "unity": {
       "file": "hello_studio.anim",
-      "bytes": 130126,
-      "sha256": "c8f92fae88695d612f946b82a19662ce64ca5624969737cbed5ee8753804b358"
+      "bytes": 130331,
+      "sha256": "8493bc1e3bbffd8fd9028d3ce0c5a41fcceafb5bc6f17ddb20d674cb27edf5a6"
     },
     "godot": {
       "file": "hello_studio.tres",
-      "bytes": 878,
-      "sha256": "d9004109fc418a77da962b4c74b88a85cc3549463b4bae7f1865253c71a9be7a"
+      "bytes": 889,
+      "sha256": "bfb8c0da4247d2f49301b4db855a3ff6bd8d8fd5ffd56c2de7c2e7d7a05a8dc3"
     },
     "blender": {
       "file": "hello_studio_blender.py",
-      "bytes": 1894,
-      "sha256": "9048036f7230bdd1d9c663a02997c60cdc39b1c07c74df963ba9fb20339fe0c5"
+      "bytes": 1912,
+      "sha256": "9a6ae91560b7290ca7360a6b96efc10d32a28e5739fdbc5ae5c4954555bcb4b5"
     },
     "motion3": {
       "file": "hello_studio.motion3.json",
-      "bytes": 18186,
-      "sha256": "ae64a1ad6b941ee5924d3386fb0adf73f8410c12854686ac4820bb6a70f54cb4"
+      "bytes": 18235,
+      "sha256": "b042afe1eddc5db1547f9030efa382a6395ee8ea337a8b0545f98d329762d873"
     },
     "lab": {
       "file": "hello_studio.lab",
-      "bytes": 611,
-      "sha256": "b85d5f1ca51680d1932f1aba60a245a5e21d1c37ef9e0bfcf3b915ac7d45651f"
+      "bytes": 631,
+      "sha256": "405d58121bcc8c6c539fbcb17873a221ad16bd0960dbd46ff1eef83b5e18e5ef"
     },
     "json": {
       "file": "hello_studio.json",
-      "bytes": 2609,
-      "sha256": "c8225075443bb623412eb57b8e9698e9918dbe4dac1b8469154db504651ca9e0"
+      "bytes": 2675,
+      "sha256": "03522258d47152f22da7616a714b6cd7f349cd0fda38c9ef2e812fc152e18e5b"
     },
     "tsv": {
       "file": "hello_studio.tsv",
-      "bytes": 245,
-      "sha256": "08b9addf4c83ecda95e2c3420998612e3c5a6100ba52d8072ef6ffce19316f2b"
+      "bytes": 252,
+      "sha256": "43690c87fe5024d51d64d3ccd9a33a5d43e2458ebe5185bc51f9b98bc5591215"
     },
     "xml": {
       "file": "hello_studio.xml",
-      "bytes": 1987,
-      "sha256": "4dff0108adbad4708c946166e1806df54466787ac7b7ef7a19d18e2e1ab93386"
+      "bytes": 2038,
+      "sha256": "c153ea306fd1c68ad01baa1375b07b2059aeab5984aed731104745c588677e9f"
     }
   },
   "inference": {
     "en": {
       "file": "hello_studio.wav",
-      "cues": 35,
+      "cues": 36,
       "mode": "auto",
-      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
+      "sha256": "4a4204606c5def9f9a7f7498c23cea5629935e163c962a41fbc7d7e38292f770"
     },
     "sing": {
       "file": "sing_demo.wav",
-      "cues": 48,
+      "cues": 52,
       "mode": "auto",
-      "sha256": "96d0c7deb3d0c5734f11a84592cedfcd88a7e9ac5336fa638bb9170eabb917b2"
+      "sha256": "10614c13f20ddc58e04dfab563330e0fad54684fba7da61a70a59a4a4f9eeff5"
     },
     "ja-roundtrip": {
       "file": "ja_demo.wav",
@@ -398,27 +398,27 @@
     },
     "en-post-score": {
       "file": "hello_studio.wav",
-      "cues": 35,
+      "cues": 36,
       "mode": "auto",
-      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
+      "sha256": "4a4204606c5def9f9a7f7498c23cea5629935e163c962a41fbc7d7e38292f770"
     },
     "en-on": {
       "file": "hello_studio.wav",
       "cues": 36,
       "mode": "on",
-      "sha256": "97af3d0c9bb344b1f2fadd6f54a1f60885680db3235fb17d55c515ee70c3ed58"
+      "sha256": "c9348f3e24a63740c822eb502679bb90df7874d0e89dd5ed694ebefc3e645326"
     },
     "en-off": {
       "file": "hello_studio.wav",
-      "cues": 35,
+      "cues": 36,
       "mode": "off",
-      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
+      "sha256": "4a4204606c5def9f9a7f7498c23cea5629935e163c962a41fbc7d7e38292f770"
     },
     "en-auto": {
       "file": "hello_studio.wav",
-      "cues": 35,
+      "cues": 36,
       "mode": "auto",
-      "sha256": "7f51be4040c73a5c90ad9e4800fe9b170cd4d6f7c71518e4a5a8e2f182fdc138"
+      "sha256": "4a4204606c5def9f9a7f7498c23cea5629935e163c962a41fbc7d7e38292f770"
     },
     "ja": {
       "file": "ja_demo.wav",
@@ -428,15 +428,15 @@
     },
     "es": {
       "file": "es_demo.wav",
-      "cues": 39,
+      "cues": 40,
       "mode": "auto",
-      "sha256": "c1f675b737714ee07b2c125dfc50ca3a9950b236f76b7cdbb825af2790bb209c"
+      "sha256": "0ddabff42d5a0de258deb575b10abec6a9a3bc666248dcce80a7c991a9d9a840"
     },
     "sweep": {
       "file": "phoneme_sweep.wav",
-      "cues": 7,
+      "cues": 9,
       "mode": "auto",
-      "sha256": "a4529b97e14dc7da2110a974f42ea99317c8f7db2a4e0ed4123a7569f3c9f022"
+      "sha256": "1690d868546d21f845fcafbe231fefa97340874356419fb8b1b9dac79dc8878c"
     }
   },
   "desktop": {
@@ -1107,7 +1107,7 @@
     },
     "custom_layout": {
       "scrollWidth": 390,
-      "height": 2992,
+      "height": 2991,
       "horizontalOverflow": false,
       "clippedButtons": [],
       "blocked": [],

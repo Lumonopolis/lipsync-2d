@@ -150,9 +150,9 @@ export function decodeViterbiCues<T extends string>(
 
   const frameDuration = options.frameDurationSec ?? FRAME_DURATION_SEC;
   const denoiseStrength = options.denoiseStrength ?? 0;
-  const baseSwitchPenalty = options.switchPenalty ?? 1.2;
+  const baseSwitchPenalty = options.switchPenalty ?? 0.8;
   const switchPenalty =
-    denoiseStrength > 0.01 ? baseSwitchPenalty + denoiseStrength * (1.6 - 1.2) : baseSwitchPenalty;
+    denoiseStrength > 0.01 ? baseSwitchPenalty + denoiseStrength * 0.4 : baseSwitchPenalty;
   const silenceIndex = options.silenceIndex ?? 0;
   const baseEnter = options.enterSilenceThreshold ?? 0.65;
   const baseExit = options.exitSilenceThreshold ?? 0.45;
@@ -208,27 +208,56 @@ export function decodeViterbiCues<T extends string>(
     prevScores[c] = logEmit[c]!;
   }
 
+  let pen: Float64Array | null = null;
+  if (numClasses === 9 && labels[2] === "B") {
+    pen = new Float64Array(81);
+    pen.fill(switchPenalty);
+    for (let i = 0; i < 9; i++) {
+      pen[i * 9 + i] = 0;
+    }
+    for (const v of [3, 4, 5, 6, 8]) {
+      pen[2 * 9 + v] = switchPenalty * 0.25;
+      pen[v * 9 + 2] = switchPenalty * 0.5;
+    }
+  }
+
   for (let t = 1; t < numFrames; t++) {
     const base = t * numClasses;
 
-    let bestPrevIdx = 0;
-    let bestPrevScore = prevScores[0]!;
-    for (let c = 1; c < numClasses; c++) {
-      if (prevScores[c]! > bestPrevScore) {
-        bestPrevScore = prevScores[c]!;
-        bestPrevIdx = c;
-      }
-    }
-
-    for (let c = 0; c < numClasses; c++) {
-      const stayScore = prevScores[c]!;
-      const switchScore = bestPrevScore - switchPenalty;
-      if (stayScore >= switchScore) {
-        currScores[c] = logEmit[base + c]! + stayScore;
-        backptr[base + c] = c;
-      } else {
-        currScores[c] = logEmit[base + c]! + switchScore;
+    if (pen !== null) {
+      for (let c = 0; c < 9; c++) {
+        let bestPrevIdx = 0;
+        let bestPrevScore = prevScores[0]! - pen[c]!;
+        for (let p = 1; p < 9; p++) {
+          const cand = prevScores[p]! - pen[p * 9 + c]!;
+          if (cand > bestPrevScore) {
+            bestPrevScore = cand;
+            bestPrevIdx = p;
+          }
+        }
+        currScores[c] = logEmit[base + c]! + bestPrevScore;
         backptr[base + c] = bestPrevIdx;
+      }
+    } else {
+      let bestPrevIdx = 0;
+      let bestPrevScore = prevScores[0]!;
+      for (let c = 1; c < numClasses; c++) {
+        if (prevScores[c]! > bestPrevScore) {
+          bestPrevScore = prevScores[c]!;
+          bestPrevIdx = c;
+        }
+      }
+
+      for (let c = 0; c < numClasses; c++) {
+        const stayScore = prevScores[c]!;
+        const switchScore = bestPrevScore - switchPenalty;
+        if (stayScore >= switchScore) {
+          currScores[c] = logEmit[base + c]! + stayScore;
+          backptr[base + c] = c;
+        } else {
+          currScores[c] = logEmit[base + c]! + switchScore;
+          backptr[base + c] = bestPrevIdx;
+        }
       }
     }
 

@@ -8,6 +8,12 @@ import numpy as np
 
 from .visemes import ANIME_VOWEL_KANA, ANIME_VOWELS, RHUBARB_SHAPES, viseme15_probs_to_anime6
 
+DEFAULT_SWITCH_PENALTY: float = 0.8
+_RHUBARB_B_IDX: int = 2
+_RHUBARB_OPEN_VOWEL_INDICES: tuple[int, ...] = (3, 4, 5, 6, 8)
+_B_TO_OPEN_SCALE: float = 0.25
+_OPEN_TO_B_SCALE: float = 0.50
+
 
 @dataclass(frozen=True)
 class MouthCue:
@@ -42,11 +48,24 @@ def _apply_silence_hysteresis(
     return sil_mask
 
 
+def _rhubarb_transition_penalties(labels: tuple[str, ...], switch_penalty: float) -> np.ndarray | None:
+    """Asymmetric B <-> open-vowel transition penalties for Rhubarb-9 so short vowels aren't swallowed."""
+    if len(labels) != 9 or labels[_RHUBARB_B_IDX] != "B":
+        return None
+    pen = np.full((9, 9), float(switch_penalty), dtype=np.float64)
+    np.fill_diagonal(pen, 0.0)
+    for v_idx in _RHUBARB_OPEN_VOWEL_INDICES:
+        pen[_RHUBARB_B_IDX, v_idx] = float(switch_penalty) * _B_TO_OPEN_SCALE
+        pen[v_idx, _RHUBARB_B_IDX] = float(switch_penalty) * _OPEN_TO_B_SCALE
+    return pen
+
+
 def _viterbi_smooth(
     log_probs: np.ndarray,
     switch_penalty: float,
+    transition_penalties: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Exact Viterbi decoding with uniform transition penalty for switching states."""
+    """Exact Viterbi decoding with optional asymmetric transition penalty matrix."""
     t_len, n_classes = log_probs.shape
     if t_len == 0:
         return np.zeros((0,), dtype=np.int64)
@@ -56,15 +75,22 @@ def _viterbi_smooth(
     dp[0] = log_probs[0]
     backptr[0] = 0
 
-    for t in range(1, t_len):
-        prev = dp[t - 1]
-        best_prev_idx = int(np.argmax(prev))
-        best_prev_val = prev[best_prev_idx]
-        # Candidate from switching from best previous state
-        switch_val = best_prev_val - switch_penalty
-        stay_better = prev >= switch_val
-        dp[t] = np.where(stay_better, prev, switch_val) + log_probs[t]
-        backptr[t] = np.where(stay_better, np.arange(n_classes), best_prev_idx)
+    if transition_penalties is not None:
+        cols = np.arange(n_classes)
+        for t in range(1, t_len):
+            scores = dp[t - 1][:, None] - transition_penalties
+            bp = np.argmax(scores, axis=0)
+            backptr[t] = bp
+            dp[t] = scores[bp, cols] + log_probs[t]
+    else:
+        for t in range(1, t_len):
+            prev = dp[t - 1]
+            best_prev_idx = int(np.argmax(prev))
+            best_prev_val = prev[best_prev_idx]
+            switch_val = best_prev_val - switch_penalty
+            stay_better = prev >= switch_val
+            dp[t] = np.where(stay_better, prev, switch_val) + log_probs[t]
+            backptr[t] = np.where(stay_better, np.arange(n_classes), best_prev_idx)
 
     path = np.empty(t_len, dtype=np.int64)
     path[-1] = int(np.argmax(dp[-1]))
@@ -162,7 +188,7 @@ def decode_cues(
     labels: tuple[str, ...] = RHUBARB_SHAPES,
     frame_dt: float = 0.02,
     silence_idx: int = 0,
-    switch_penalty: float = 1.2,
+    switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
     plosive_min_duration_ms: float = 20.0,
     plosive_indices: tuple[int, ...] = (1,),
@@ -198,7 +224,7 @@ def decode_cues(
     eff_enter = sil_enter_prob
     eff_exit = sil_exit_prob
     if denoise_strength > 0.01:
-        eff_switch = switch_penalty + denoise_strength * (1.6 - 1.2)
+        eff_switch = switch_penalty + denoise_strength * 0.4
         eff_enter = sil_enter_prob + denoise_strength * (0.52 - 0.65)
         eff_exit = sil_exit_prob + denoise_strength * (0.58 - 0.45)
 
@@ -220,7 +246,11 @@ def decode_cues(
         else:
             log_probs[t, silence_idx] = min(log_probs[t, silence_idx], -4.0)
 
-    path = _viterbi_smooth(log_probs, switch_penalty=eff_switch)
+    path = _viterbi_smooth(
+        log_probs,
+        switch_penalty=eff_switch,
+        transition_penalties=_rhubarb_transition_penalties(labels, eff_switch),
+    )
     min_frames = max(1, int(round((min_duration_ms / 1000.0) / frame_dt)))
     prot_frames = max(1, int(round((plosive_min_duration_ms / 1000.0) / frame_dt)))
     path = _merge_short_segments(
@@ -261,7 +291,7 @@ def decode_anime_cues(
     *,
     kana: bool = False,
     frame_dt: float = 0.02,
-    switch_penalty: float = 1.2,
+    switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
     sil_enter_prob: float = 0.65,
     sil_exit_prob: float = 0.45,

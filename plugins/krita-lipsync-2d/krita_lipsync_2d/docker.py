@@ -47,7 +47,7 @@ except ImportError:
 
     Krita = None  # type: ignore[assignment]
 
-from .document import MouthSource, apply_cues_to_document, detect_document_audio, find_mouth_sources
+from .document import MouthSource, apply_cues_to_document, detect_document_audio, find_mouth_sources, is_anime_source
 from .engine import analyze_audio_file
 
 
@@ -196,7 +196,7 @@ class LipSync2DDocker(_KritaDockWidgetBase):
 
         try:
             self.generate_btn.setEnabled(False)
-            cues, duration = analyze_audio_file(audio_path, denoise=denoise)
+            cues, duration = analyze_audio_file(audio_path, denoise=denoise, anime=is_anime_source(source))
             n_keys = apply_cues_to_document(
                 doc,
                 cues,

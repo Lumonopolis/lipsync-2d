@@ -121,9 +121,16 @@ def _is_anime_vowel_group(names: list[str]) -> bool:
     kana_set = {"あ", "い", "う", "え", "お", "ん"}
     if len(lowered & kana_set) >= 2:
         return True
-    vowel_only = {"a", "i", "u", "e", "o", "n"}
     rhubarb_only = {"b", "c", "d", "f", "g", "h", "x"}
     return len(lowered & {"a", "i", "u", "e", "o"}) >= 3 and len(lowered & rhubarb_only) == 0
+
+
+def is_anime_source(source: MouthSource) -> bool:
+    """Return True when source is an anime 5-vowel mouth group (あ..お/ん or a..o/N)."""
+    if source.kind != "group" or source.node is None or not hasattr(source.node, "childNodes"):
+        return False
+    names = [str(c.name()) for c in source.node.childNodes()]
+    return (not _is_preston_blair_group(names)) and _is_anime_vowel_group(names)
 
 
 def match_group_children(group_node: Any) -> dict[str, Any]:

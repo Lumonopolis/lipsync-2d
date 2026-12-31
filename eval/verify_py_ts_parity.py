@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_cues
+from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_anime_cues, decode_cues
 from lipsync_2d.features import (
     compute_frame_energy_db,
     extract_log_mel_np,
@@ -55,12 +55,24 @@ def run_parity_check(wav_path: Path, offline_onnx: Path, streaming_onnx: Path | 
     py_rob = extract_robust_log_mel_np(noisy_pcm, denoise="auto", norm="fixed", causal=True)
     sess_off = ort.InferenceSession(str(offline_onnx), providers=["CPUExecutionProvider"])
     py_v15, py_r9, py_curves = sess_off.run(None, {"mel": py_mel[None, :, :].astype(np.float32)})
-    _, py_rob_r9, _ = sess_off.run(None, {"mel": py_rob.mel[None, :, :].astype(np.float32)})
+    py_r9_ex = np.exp(py_r9[0] - np.max(py_r9[0], axis=-1, keepdims=True))
+    py_r9_probs = py_r9_ex / np.sum(py_r9_ex, axis=-1, keepdims=True)
+    py_v15_ex = np.exp(py_v15[0] - np.max(py_v15[0], axis=-1, keepdims=True))
+    py_v15_probs = py_v15_ex / np.sum(py_v15_ex, axis=-1, keepdims=True)
+    py_clean_rms = compute_frame_energy_db(py_pcm_norm, frame_ms=20)[: len(py_r9_probs)]
+    py_clean_cues = [c.value for c in decode_cues(py_r9_probs, audio_rms_db=py_clean_rms)]
+    py_clean_anime_cues = [c.value for c in decode_anime_cues(py_v15_probs, audio_rms_db=py_clean_rms)]
+    py_rob_v15, py_rob_r9, _ = sess_off.run(None, {"mel": py_rob.mel[None, :, :].astype(np.float32)})
     py_rob_adj = apply_noise_aware_silence_prior(
         py_rob_r9[0], denoise_strength=py_rob.denoise_strength, soft_non_speech=py_rob.soft_non_speech
     )
+    py_rob_v15_adj = apply_noise_aware_silence_prior(
+        py_rob_v15[0], denoise_strength=py_rob.denoise_strength, soft_non_speech=py_rob.soft_non_speech
+    )
     py_rob_ex = np.exp(py_rob_adj - np.max(py_rob_adj, axis=-1, keepdims=True))
     py_rob_probs = py_rob_ex / np.sum(py_rob_ex, axis=-1, keepdims=True)
+    py_rob_v15_ex = np.exp(py_rob_v15_adj - np.max(py_rob_v15_adj, axis=-1, keepdims=True))
+    py_rob_v15_probs = py_rob_v15_ex / np.sum(py_rob_v15_ex, axis=-1, keepdims=True)
     py_rob_rms = compute_frame_energy_db(noisy_pcm, frame_ms=20)[: len(py_rob_probs)]
     py_rob_cues = [
         c.value
@@ -68,6 +80,15 @@ def run_parity_check(wav_path: Path, offline_onnx: Path, streaming_onnx: Path | 
             py_rob_probs,
             audio_rms_db=py_rob_rms,
             hard_non_speech=py_rob.hard_non_speech[: len(py_rob_probs)],
+            denoise_strength=py_rob.denoise_strength,
+        )
+    ]
+    py_rob_anime_cues = [
+        c.value
+        for c in decode_anime_cues(
+            py_rob_v15_probs,
+            audio_rms_db=py_rob_rms,
+            hard_non_speech=py_rob.hard_non_speech[: len(py_rob_v15_probs)],
             denoise_strength=py_rob.denoise_strength,
         )
     ]
@@ -105,7 +126,7 @@ def run_parity_check(wav_path: Path, offline_onnx: Path, streaming_onnx: Path | 
             f"""
 import fs from "node:fs";
 import * as ort from "{(pkg_dir / 'node_modules' / 'onnxruntime-web' / 'dist' / 'ort.min.mjs').as_posix()}";
-import {{ LogMelExtractor, normalizeSpeechRms, computeFrameEnergyDb, applyNoiseAwareSilencePrior, decodeRhubarbCues, N_MELS, RHUBARB_SHAPES, HIDDEN_STATE_SHAPE, HIDDEN_STATE_SIZE, CONV_CACHE_SHAPE, CONV_CACHE_SIZE }} from "{(pkg_dir / 'dist' / 'index.js').as_posix()}";
+import {{ LogMelExtractor, normalizeSpeechRms, computeFrameEnergyDb, applyNoiseAwareSilencePrior, decodeRhubarbCues, decodeAnimeCues, N_MELS, OCULUS_VISEMES, RHUBARB_SHAPES, HIDDEN_STATE_SHAPE, HIDDEN_STATE_SIZE, CONV_CACHE_SHAPE, CONV_CACHE_SIZE }} from "{(pkg_dir / 'dist' / 'index.js').as_posix()}";
 
 ort.env.wasm.numThreads = 1;
 const raw = fs.readFileSync({json.dumps(str(pcm_bin))});
@@ -124,22 +145,36 @@ const offBytes = fs.readFileSync({json.dumps(str(offline_onnx.resolve()))});
 const offSess = await ort.InferenceSession.create(offBytes, {{ executionProviders: ["wasm"] }});
 const offOut = await offSess.run({{ mel: new ort.Tensor("float32", mel.data, [1, mel.frames, N_MELS]) }});
 const robOut = await offSess.run({{ mel: new ort.Tensor("float32", rob.data, [1, rob.frames, N_MELS]) }});
-const robAdj = applyNoiseAwareSilencePrior(robOut.rhubarb9_logits.data, RHUBARB_SHAPES.length, rob.denoiseStrength, rob.softNonSpeech);
-const nRobFrames = Math.floor(robAdj.length / RHUBARB_SHAPES.length);
-const robProbs = new Float32Array(robAdj.length);
-for (let t = 0; t < nRobFrames; t++) {{
-  let mx = -Infinity;
-  for (let c = 0; c < RHUBARB_SHAPES.length; c++) mx = Math.max(mx, robAdj[t * RHUBARB_SHAPES.length + c]);
-  let s = 0;
-  for (let c = 0; c < RHUBARB_SHAPES.length; c++) {{
-    const e = Math.exp(robAdj[t * RHUBARB_SHAPES.length + c] - mx);
-    robProbs[t * RHUBARB_SHAPES.length + c] = e;
-    s += e;
+function softmaxFlat(logits, C) {{
+  const T = Math.floor(logits.length / C);
+  const probs = new Float32Array(logits.length);
+  for (let t = 0; t < T; t++) {{
+    let mx = -Infinity;
+    for (let c = 0; c < C; c++) mx = Math.max(mx, logits[t * C + c]);
+    let s = 0;
+    for (let c = 0; c < C; c++) {{
+      const e = Math.exp(logits[t * C + c] - mx);
+      probs[t * C + c] = e;
+      s += e;
+    }}
+    for (let c = 0; c < C; c++) probs[t * C + c] /= s;
   }}
-  for (let c = 0; c < RHUBARB_SHAPES.length; c++) robProbs[t * RHUBARB_SHAPES.length + c] /= s;
+  return probs;
 }}
+const cleanRms = computeFrameEnergyDb(pcmNorm, 20);
+const cleanCues = decodeRhubarbCues(softmaxFlat(offOut.rhubarb9_logits.data, RHUBARB_SHAPES.length), {{ audioRmsDb: cleanRms }}).map(c => c.value);
+const cleanAnimeCues = decodeAnimeCues(softmaxFlat(offOut.viseme15_logits.data, OCULUS_VISEMES.length), {{ audioRmsDb: cleanRms }}).map(c => c.value);
+const robAdj = applyNoiseAwareSilencePrior(robOut.rhubarb9_logits.data, RHUBARB_SHAPES.length, rob.denoiseStrength, rob.softNonSpeech);
+const robV15Adj = applyNoiseAwareSilencePrior(robOut.viseme15_logits.data, OCULUS_VISEMES.length, rob.denoiseStrength, rob.softNonSpeech);
+const robProbs = softmaxFlat(robAdj, RHUBARB_SHAPES.length);
+const robV15Probs = softmaxFlat(robV15Adj, OCULUS_VISEMES.length);
 const robRms = computeFrameEnergyDb(noisyPcm, 20);
 const robCues = decodeRhubarbCues(robProbs, {{
+  audioRmsDb: robRms,
+  hardNonSpeech: rob.hardNonSpeech,
+  denoiseStrength: rob.denoiseStrength,
+}}).map(c => c.value);
+const robAnimeCues = decodeAnimeCues(robV15Probs, {{
   audioRmsDb: robRms,
   hardNonSpeech: rob.hardNonSpeech,
   denoiseStrength: rob.denoiseStrength,
@@ -179,7 +214,10 @@ fs.writeFileSync({json.dumps(str(out_json))}, JSON.stringify({{
   rob_snr: rob.clipSnrDb,
   rob_hard: Array.from(rob.hardNonSpeech),
   rob_soft: Array.from(rob.softNonSpeech),
+  clean_cues: cleanCues,
+  clean_anime_cues: cleanAnimeCues,
   rob_cues: robCues,
+  rob_anime_cues: robAnimeCues,
   v15: Array.from(offOut.viseme15_logits.data),
   r9: Array.from(offOut.rhubarb9_logits.data),
   curves: Array.from(offOut.mouth_curves.data),
@@ -210,7 +248,10 @@ fs.writeFileSync({json.dumps(str(out_json))}, JSON.stringify({{
         "robust_soft_mask_match_pct": float(
             100.0 * np.mean(py_rob.soft_non_speech.astype(np.int32) == np.asarray(ts["rob_soft"], dtype=np.int32))
         ),
+        "clean_cues_exact_match": bool(py_clean_cues == list(ts["clean_cues"])),
+        "clean_anime_cues_exact_match": bool(py_clean_anime_cues == list(ts["clean_anime_cues"])),
         "robust_cues_exact_match": bool(py_rob_cues == list(ts["rob_cues"])),
+        "robust_anime_cues_exact_match": bool(py_rob_anime_cues == list(ts["rob_anime_cues"])),
         "max_abs_v15_logit_diff": float(np.max(np.abs(py_v15 - ts_v15))),
         "max_abs_r9_logit_diff": float(np.max(np.abs(py_r9 - ts_r9))),
         "max_abs_curves_diff": float(np.max(np.abs(py_curves - ts_curves))),
@@ -243,7 +284,10 @@ def main() -> None:
     assert res["robust_strength_diff"] < 1e-5, f"Robust strength parity failed: {res}"
     assert res["robust_hard_mask_match_pct"] == 100.0, f"Robust hard mask parity failed: {res}"
     assert res["robust_soft_mask_match_pct"] == 100.0, f"Robust soft mask parity failed: {res}"
+    assert res["clean_cues_exact_match"], f"Clean decoded cues mismatch: {res}"
+    assert res["clean_anime_cues_exact_match"], f"Clean anime decoded cues mismatch: {res}"
     assert res["robust_cues_exact_match"], f"Robust decoded cues mismatch: {res}"
+    assert res["robust_anime_cues_exact_match"], f"Robust anime decoded cues mismatch: {res}"
     assert res["max_abs_r9_logit_diff"] < args.tol, f"Offline r9 parity failed: {res}"
     assert res["max_abs_v15_logit_diff"] < args.tol, f"Offline v15 parity failed: {res}"
     assert res["max_abs_curves_diff"] < args.tol, f"Offline curves parity failed: {res}"

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lipsync_2d.decode import apply_noise_aware_silence_prior, decode_anime_cues, decode_cues
+from lipsync_2d.decode import DEFAULT_SWITCH_PENALTY, apply_noise_aware_silence_prior, decode_anime_cues, decode_cues
 from lipsync_2d.numpy_infer import NumpyLipSyncModel, load_wav_mono_16k_np
 from lipsync_2d.scores import SCORE_EXTENSIONS, is_score_file, load_score_file
 from lipsync_2d.exporters import (
@@ -263,7 +263,7 @@ def _analyze_wav(
         empty_v15 = np.zeros((0, 15), dtype=np.float32)
         empty_r9 = np.zeros((0, 9), dtype=np.float32)
         empty_curves = np.zeros((0, 3), dtype=np.float32)
-        return [], empty_v15, empty_r9, empty_curves, duration, robust
+        return [], empty_v15, empty_r9, empty_curves, duration, robust, None
 
     rms_db = compute_frame_energy_db(wav_norm, frame_ms=20)
     v15_logits, r9_logits, curves = runner(robust.mel)
@@ -292,7 +292,7 @@ def _analyze_wav(
         denoise_strength=robust.denoise_strength,
         total_duration=duration,
     )
-    return cues, v15_probs, r9_probs, curves[:n_frames], duration, robust
+    return cues, v15_probs, r9_probs, curves[:n_frames], duration, robust, rms_aligned
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -339,7 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="auto",
         help="Adaptive speech-band BGM/noise suppression (default: auto)",
     )
-    parser.add_argument("--switch-penalty", type=float, default=1.2, help="Viterbi transition switch penalty")
+    parser.add_argument("--switch-penalty", type=float, default=DEFAULT_SWITCH_PENALTY, help="Viterbi transition switch penalty")
     parser.add_argument("--min-duration-ms", type=float, default=40.0, help="Minimum non-plosive cue duration (ms)")
     parser.add_argument(
         "--fps",
@@ -409,7 +409,7 @@ def build_batch_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--precision", choices=("fp16", "int8", "fp32"), default="fp16")
     parser.add_argument("--denoise", choices=("auto", "on", "off"), default="auto")
-    parser.add_argument("--switch-penalty", type=float, default=1.2)
+    parser.add_argument("--switch-penalty", type=float, default=DEFAULT_SWITCH_PENALTY)
     parser.add_argument("--min-duration-ms", type=float, default=40.0)
     parser.add_argument("--fps", "--datFrameRate", dest="fps", type=float, default=24.0)
     parser.add_argument("--dat-preston-blair", "--datUsePrestonBlair", dest="dat_preston_blair", action="store_true")
@@ -472,8 +472,10 @@ def _run_batch(argv: list[str]) -> int:
                 )
                 denoise_strength = 0.0
                 clip_snr_db = 0.0
+                rms_aligned = None
+                hard_aligned = None
             else:
-                cues, v15_probs, r9_probs, curves, duration, robust = _analyze_wav(
+                cues, v15_probs, r9_probs, curves, duration, robust, rms_aligned = _analyze_wav(
                     runner,
                     src_path,
                     denoise=args.denoise,
@@ -482,12 +484,15 @@ def _run_batch(argv: list[str]) -> int:
                 )
                 denoise_strength = robust.denoise_strength
                 clip_snr_db = robust.clip_snr_db
+                hard_aligned = robust.hard_non_speech[: len(v15_probs)]
             anime_cues = None
             if (args.mouth_set == "anime" or "lab" in formats) and len(v15_probs) > 0 and not is_score_file(src_path):
                 anime_cues = decode_anime_cues(
                     v15_probs,
                     switch_penalty=args.switch_penalty,
                     min_duration_ms=args.min_duration_ms,
+                    audio_rms_db=rms_aligned,
+                    hard_non_speech=hard_aligned,
                     denoise_strength=denoise_strength,
                     total_duration=duration,
                 )
@@ -569,17 +574,22 @@ def main(argv: list[str] | None = None) -> int:
                 tl.mouth_curves,
                 tl.duration,
             )
+            denoise_strength = 0.0
+            rms_aligned = None
+            hard_aligned = None
         else:
             model_path = resolve_model_path(args.model, args.repo_id, args.precision)
             runner = _load_model_runner(model_path)
             _emit_machine_event(args.machine_readable, "progress", value=0.25)
-            cues, v15_probs, r9_probs, curves, duration, _ = _analyze_wav(
+            cues, v15_probs, r9_probs, curves, duration, robust, rms_aligned = _analyze_wav(
                 runner,
                 args.input_wav,
                 denoise=args.denoise,
                 switch_penalty=args.switch_penalty,
                 min_duration_ms=args.min_duration_ms,
             )
+            denoise_strength = robust.denoise_strength
+            hard_aligned = robust.hard_non_speech[: len(v15_probs)]
             _emit_machine_event(args.machine_readable, "progress", value=0.85)
         anime_cues = None
         if (args.mouth_set == "anime" or args.export_format == "lab") and len(v15_probs) > 0 and not is_score_file(args.input_wav):
@@ -587,6 +597,9 @@ def main(argv: list[str] | None = None) -> int:
                 v15_probs,
                 switch_penalty=args.switch_penalty,
                 min_duration_ms=args.min_duration_ms,
+                audio_rms_db=rms_aligned,
+                hard_non_speech=hard_aligned,
+                denoise_strength=denoise_strength,
                 total_duration=duration,
             )
         text = _format_output(

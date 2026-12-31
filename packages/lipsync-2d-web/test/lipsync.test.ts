@@ -221,6 +221,40 @@ describe("Viterbi cue decoder", () => {
     }
   });
 
+  it("recovers a 60 ms C vowel flanked by B consonants while rejecting 1-frame jitter", () => {
+    const n = 18;
+    const probs = new Float32Array(n * 9);
+    const setFrame = (t: number, vals: Record<number, number>) => {
+      let sum = 0;
+      for (let c = 0; c < 9; c++) {
+        const v = vals[c] ?? 0.01;
+        probs[t * 9 + c] = v;
+        sum += v;
+      }
+      for (let c = 0; c < 9; c++) probs[t * 9 + c] = probs[t * 9 + c]! / sum;
+    };
+    for (let t = 0; t < 3; t++) setFrame(t, { 0: 0.92 });
+    for (let t = 3; t < 8; t++) setFrame(t, { 2: 0.82 });
+    for (let t = 8; t < 11; t++) setFrame(t, { 3: 0.55, 2: 0.35 });
+    for (let t = 11; t < 15; t++) setFrame(t, { 2: 0.82 });
+    for (let t = 15; t < 18; t++) setFrame(t, { 0: 0.92 });
+
+    expect(decodeRhubarbCues(probs).map((c) => c.value)).toEqual(["X", "B", "C", "B", "X"]);
+
+    const glitch = new Float32Array(probs);
+    for (let t = 8; t < 11; t++) {
+      for (let c = 0; c < 9; c++) glitch[t * 9 + c] = probs[4 * 9 + c]!;
+    }
+    let gsum = 0;
+    for (let c = 0; c < 9; c++) {
+      const v = c === 3 ? 0.65 : c === 2 ? 0.27 : 0.01;
+      glitch[9 * 9 + c] = v;
+      gsum += v;
+    }
+    for (let c = 0; c < 9; c++) glitch[9 * 9 + c] = glitch[9 * 9 + c]! / gsum;
+    expect(decodeRhubarbCues(glitch).map((c) => c.value)).toEqual(["X", "B", "X"]);
+  });
+
   it("applies silence-gate hysteresis against weak breath noise during silence", () => {
     const seq: Array<[number, number]> = [
       [0, 0.9], [0, 0.9], [0, 0.9],

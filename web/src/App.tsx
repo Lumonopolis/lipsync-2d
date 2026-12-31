@@ -70,6 +70,14 @@ const ANIME_TO_CANONICAL_RHUBARB: Record<string, RhubarbShape> = {
 };
 
 function decodeDirectAnimeAsRhubarbCues(res: AnalysisResult): LipSyncCue<RhubarbShape>[] {
+  if (res.animeCues && res.animeCues.length > 0) {
+    return res.animeCues.map((c) => ({
+      start: c.start,
+      end: c.end,
+      value: ANIME_TO_CANONICAL_RHUBARB[c.value] ?? "X",
+      confidence: c.confidence,
+    }));
+  }
   if (res.frames.length === 0) return cloneCues(res.rhubarbCues);
   const flat15 = new Float32Array(res.frames.length * 15);
   for (let i = 0; i < res.frames.length; i++) {
@@ -1269,7 +1277,8 @@ export function App() {
         </footer>
       </section>
       <Curves curves={activeFrame?.mouthCurves}/>
-      <ExportBar cues={editedCues} frames={analysis?.frames ?? []} duration={duration} fps={fps}
+      <ExportBar cues={editedCues} labCues={!isEdited && analysis?.animeCues?.length ? decodeDirectAnimeAsRhubarbCues(analysis) : undefined}
+        frames={analysis?.frames ?? []} duration={duration} fps={fps}
         mouthSet={mouthSet} soundFile={audioFileName} revision={revision} onExportPngZip={handleExportPngZip}/>
     </div>
   );

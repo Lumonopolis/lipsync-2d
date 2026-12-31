@@ -170,7 +170,15 @@ def verify_exports(page: Page, activate) -> dict:
     types = {"png-zip": ".zip", "ae": ".jsx", "moho": ".dat", "spine": ".json", "unity": ".anim",
              "godot": ".tres", "blender": ".py", "motion3": ".motion3.json", "lab": ".lab",
              "json": ".json", "tsv": ".tsv", "xml": ".xml"}
-    edit = {"start": .48, "end": .58, "value": "G"}
+    live_cues = page.evaluate("window.__lipsyncStudioState.cues")
+    c2 = live_cues[2]
+    c3 = live_cues[3]
+    s2 = round(float(c2["start"]), 2)
+    e2 = round(float(c2["end"]), 2)
+    s2_4 = round(float(c2["start"]), 4)
+    e2_4 = round(float(c2["end"]), 4)
+    f2_24 = int(round(float(c2["start"]) * 24)) + 1
+    edit = {"start": s2, "end": e2, "value": "G"}
     for key, ext in types.items():
         with page.expect_download(timeout=60_000) as event:
             activate(f"[data-export='{key}']")
@@ -195,34 +203,35 @@ def verify_exports(page: Page, activate) -> dict:
         txt = raw.decode("utf-8")
         if key == "ae":
             assert "app.beginUndoGroup" in txt and "KeyframeInterpolationType.HOLD" in txt
-            assert '[0.48, 0.5783, 7, "G"]' in txt
+            assert f'[{s2_4:g}, {e2_4:g}, 7, "G"]' in txt, (s2_4, e2_4, txt[:500])
         elif key == "moho":
-            assert txt.startswith("MohoSwitch1\n1 X\n10 D\n13 G\n15 D\n")
+            assert txt.startswith("MohoSwitch1\n1 X\n") and f"\n{f2_24} G\n" in txt, (f2_24, txt[:200])
         elif key == "spine":
             sp = json.loads(txt)
             assert sp["skeleton"]["spine"].startswith("4.")
             keys = next(iter(sp["animations"].values()))["slots"]["mouth"]["attachment"]
-            assert keys[2] == {"name": "mouth_G", "time": 0.48}
+            assert keys[2] == {"name": "mouth_G", "time": s2_4}
         elif key == "unity":
-            assert "%YAML 1.1" in txt and "AnimationClip:" in txt and "time: 0.48\n        value: 7" in txt
+            assert "%YAML 1.1" in txt and "AnimationClip:" in txt and f"time: {s2_4:g}\n        value: 7" in txt
         elif key == "godot":
-            assert '[gd_resource type="Animation"' in txt and '"values": ["X", "D", "G", "D"' in txt
+            vals = [c["value"] for c in live_cues[:4]]
+            assert '[gd_resource type="Animation"' in txt and f'"values": {json.dumps(vals)[:-1]}' in txt
         elif key == "blender":
-            assert "import bpy" in txt and '(13, 7, "G")' in txt
+            assert "import bpy" in txt and f'({f2_24}, 7, "G")' in txt
         elif key == "motion3":
             motion = json.loads(txt)
             assert motion["Version"] == 3 and motion["Meta"]["CurveCount"] == 3
             assert [c["Id"] for c in motion["Curves"]] == ["LipSync", "ParamMouthOpenY", "ParamMouthForm"]
-            assert motion["UserData"][2] == {"Time": 0.48, "Value": "G"}
+            assert motion["UserData"][2] == {"Time": s2_4, "Value": "G"}
         elif key == "lab":
             lines = [ln for ln in txt.strip().splitlines() if ln.strip()]
             assert lines[0].endswith(" pau") and any(ln.endswith(" u") for ln in lines)
         elif key == "json":
             assert json.loads(txt)["mouthCues"][2] == edit
         elif key == "tsv":
-            assert "0.48\tG\n0.58\tD" in txt
+            assert f"{s2:.2f}\tG\n{round(float(c3['start']), 2):.2f}\t{c3['value']}" in txt
         elif key == "xml":
-            assert '<mouthCue start="0.48" end="0.58">G</mouthCue>' in txt
+            assert f'<mouthCue start="{s2:.2f}" end="{e2:.2f}">G</mouthCue>' in txt
     return exports
 
 

@@ -23,11 +23,13 @@ from krita_lipsync_2d.document import (  # type: ignore[import-not-found]
     dedupe_cues_to_frames,
     detect_document_audio,
     find_mouth_sources,
+    is_anime_source,
     match_group_children,
     normalize_mouth_name,
     same_node,
 )
 from krita_lipsync_2d.engine import (  # type: ignore[import-not-found]
+    ANIME_VOWEL_TO_RHUBARB,
     MouthCue,
     NativeLipSyncEngine,
     RHUBARB_SHAPES,
@@ -316,6 +318,11 @@ def test_plugin_zip_builds_and_c11_parity(tmp_path: Path) -> None:
                 c_c11, _ = analyze_wav_native(eng, sample_wav, denoise="auto")
                 res_np = analyze_wav_np(np_model, sample_wav, denoise="auto")
                 assert [(c.start, c.end, c.value) for c in c_c11] == [(c.start, c.end, c.value) for c in res_np.cues]
+                a_c11, _ = analyze_wav_native(eng, sample_wav, denoise="auto", anime=True)
+                assert res_np.anime_cues is not None
+                assert [(c.start, c.end, c.value) for c in a_c11] == [
+                    (c.start, c.end, ANIME_VOWEL_TO_RHUBARB[c.value]) for c in res_np.anime_cues
+                ]
             eng.close()
         finally:
             if old_env is None:
@@ -515,6 +522,46 @@ def test_blender_bake_timing_slot_isolation_and_filter_clearing() -> None:
     assert bake._iter_owner_fcurves(obj_unassigned) == []
     assert bake._rna_escape('Mouth "Main" \\ 1') == 'Mouth \\"Main\\" \\\\ 1'
 
+    # 3. Anime 5-vowel Shape Keys decode directly from viseme15_probs (not Rhubarb B -> i collapse)
+    class _KB:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.value = 0.0
+            self.keys: list[tuple[int, float]] = []
+
+        def keyframe_insert(self, data_path: str, frame: int) -> None:
+            self.keys.append((int(frame), float(self.value)))
+
+    kbs = {ch: _KB(ch) for ch in ("ん", "あ", "い", "う", "え", "お")}
+    sk_obj = types.SimpleNamespace(
+        name="AnimeMesh",
+        type="MESH",
+        data=types.SimpleNamespace(shape_keys=types.SimpleNamespace(key_blocks=kbs, animation_data=None)),
+    )
+    # Deliberately make Rhubarb cues all 'B' while viseme15_probs has sil -> aa -> ih -> sil
+    v15 = np.full((20, 15), 1e-4, dtype=np.float32)
+    v15[0:4, 0] = 0.95    # sil -> N
+    v15[4:10, 10] = 0.92  # aa  -> a
+    v15[10:16, 12] = 0.92 # ih  -> i
+    v15[16:20, 0] = 0.95  # sil -> N
+    v15 /= v15.sum(axis=-1, keepdims=True)
+    res_anime = AnalysisResult(
+        cues=[CoreCue(0.0, 0.4, "B")],
+        viseme15_probs=v15,
+        rhubarb9_probs=np.zeros((20, 9), dtype=np.float32),
+        mouth_curves=np.zeros((20, 3), dtype=np.float32),
+        duration=0.4,
+        denoise_strength=0.0,
+        clip_snr_db=40.0,
+    )
+    n_sk = bake.bake_shape_keys(sk_obj, res_anime, fps=24.0, start_frame=1, include_curves=False)
+    assert n_sk == 4
+    active_seq = [
+        next(ch for ch, kb in kbs.items() if kb.keys[idx][1] == 1.0)
+        for idx in range(len(kbs["あ"].keys))
+    ]
+    assert active_seq == ["ん", "あ", "い", "ん"]
+
 
 def test_krita_anime_5vowel_group_and_score_input(tmp_path: Path) -> None:
     from krita_lipsync_2d.engine import analyze_audio_file  # type: ignore[import-not-found]
@@ -547,6 +594,12 @@ def test_krita_anime_5vowel_group_and_score_input(tmp_path: Path) -> None:
     assert abs(dur - 1.0) < 0.01
     sources = find_mouth_sources(doc)
     assert len(sources) == 1
+    assert is_anime_source(sources[0]) is True
     assert apply_cues_to_document(doc, cues, sources[0], duration_s=dur) == 3
+
+    # Direct anime=True score decoding maps through viseme15 (N->X, a->D, o->E)
+    cues_anime, dur_anime = analyze_audio_file(ust_path, anime=True)
+    assert [c.value for c in cues_anime] == ["X", "D", "E"]
+    assert abs(dur_anime - 1.0) < 0.01
 
 

@@ -40,6 +40,30 @@ def test_decode_cues_hysteresis_and_min_duration() -> None:
     assert cues[-1].end == 0.4
 
 
+def test_decode_cues_recovers_short_vowel_between_b_consonants() -> None:
+    # 60 ms (3-frame) stressed C vowel (P(C)=0.55, P(B)=0.35) flanked by B consonants (P(B)=0.82)
+    probs = np.full((18, 9), 0.01, dtype=np.float32)
+    probs[0:3, 0] = 0.92
+    probs[3:8, 2] = 0.82
+    probs[8:11, 3] = 0.55
+    probs[8:11, 2] = 0.35
+    probs[11:15, 2] = 0.82
+    probs[15:18, 0] = 0.92
+    probs /= probs.sum(axis=-1, keepdims=True)
+
+    cues = decode_cues(probs)
+    assert [c.value for c in cues] == ["X", "B", "C", "B", "X"]
+
+    # 1-frame (20 ms) C glitch inside B is still suppressed by min_duration_ms=40
+    glitch = probs.copy()
+    glitch[8:11] = probs[4]
+    glitch[9, :] = 0.01
+    glitch[9, 3] = 0.65
+    glitch[9, 2] = 0.27
+    glitch /= glitch.sum(axis=-1, keepdims=True)
+    assert [c.value for c in decode_cues(glitch)] == ["X", "B", "X"]
+
+
 def test_exporters_formats_validity() -> None:
     cues = [
         MouthCue(0.0, 0.1, "X"),

@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from .decode import MouthCue, apply_noise_aware_silence_prior, decode_cues
+from .decode import DEFAULT_SWITCH_PENALTY, MouthCue, apply_noise_aware_silence_prior, decode_anime_cues, decode_cues
 from .features import (
     N_MELS,
     SAMPLE_RATE,
@@ -35,6 +35,7 @@ class AnalysisResult:
     duration: float
     denoise_strength: float
     clip_snr_db: float
+    anime_cues: list[MouthCue] | None = None
 
 
 def _softmax(logits: np.ndarray, axis: int = -1) -> np.ndarray:
@@ -372,12 +373,23 @@ def export_ls2d_weights(
             q = np.clip(np.round(g / sc.astype(np.float32)), -127, 127).astype(np.int8)
             buf.extend(q.reshape(-1)[:n].tobytes())
 
+    def _write_pw_key(key: str, shape: tuple[int, int]) -> None:
+        if qmode == 1 and f"{key}__q4" in d and f"{key}__sc" in d:
+            buf.extend(np.ascontiguousarray(d[f"{key}__sc"], dtype="<f2").tobytes())
+            buf.extend(np.ascontiguousarray(d[f"{key}__q4"], dtype=np.uint8).tobytes())
+            return
+        if qmode == 2 and f"{key}__q8" in d and f"{key}__sc" in d:
+            buf.extend(np.ascontiguousarray(d[f"{key}__sc"], dtype="<f2").tobytes())
+            buf.extend(np.ascontiguousarray(d[f"{key}__q8"], dtype=np.int8).tobytes())
+            return
+        _write_pw(_dequantize_pw_array(d, key, shape))
+
     _write_f16(d["stem_w"]); _write_f16(d["stem_b"]); _write_f16(d["stem_ln_w"]); _write_f16(d["stem_ln_b"])
     for b in range(n_blocks):
         _write_f16(d[f"b{b}_dw_w"]); _write_f16(d[f"b{b}_dw_b"])
         _write_f16(d[f"b{b}_ln_w"]); _write_f16(d[f"b{b}_ln_b"])
-        _write_pw(d[f"b{b}_pw1_w"]); _write_f16(d[f"b{b}_pw1_b"])
-        _write_pw(d[f"b{b}_pw2_w"]); _write_f16(d[f"b{b}_pw2_b"])
+        _write_pw_key(f"b{b}_pw1_w", (288, 576)); _write_f16(d[f"b{b}_pw1_b"])
+        _write_pw_key(f"b{b}_pw2_w", (576, 288)); _write_f16(d[f"b{b}_pw2_b"])
         _write_f16(d[f"b{b}_gamma"])
     _write_f16(d["out_ln_w"]); _write_f16(d["out_ln_b"])
     _write_f16(d["v15_w"]); _write_f16(d["v15_b"])
@@ -645,7 +657,7 @@ def analyze_audio_np(
     duration: float | None = None,
     *,
     denoise: DenoiseMode = "auto",
-    switch_penalty: float = 1.2,
+    switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
 ) -> AnalysisResult:
     """Run full pure-NumPy lip-sync pipeline on 16 kHz mono float audio."""
@@ -662,6 +674,7 @@ def analyze_audio_np(
             duration=dur,
             denoise_strength=robust.denoise_strength,
             clip_snr_db=robust.clip_snr_db,
+            anime_cues=[],
         )
 
     rms_db = compute_frame_energy_db(wav_norm, frame_ms=20)
@@ -691,6 +704,15 @@ def analyze_audio_np(
         denoise_strength=robust.denoise_strength,
         total_duration=dur,
     )
+    anime_cues = decode_anime_cues(
+        v15_probs,
+        switch_penalty=switch_penalty,
+        min_duration_ms=min_duration_ms,
+        audio_rms_db=rms_aligned,
+        hard_non_speech=hard_aligned,
+        denoise_strength=robust.denoise_strength,
+        total_duration=dur,
+    )
     return AnalysisResult(
         cues=cues,
         viseme15_probs=v15_probs,
@@ -699,6 +721,7 @@ def analyze_audio_np(
         duration=dur,
         denoise_strength=robust.denoise_strength,
         clip_snr_db=robust.clip_snr_db,
+        anime_cues=anime_cues,
     )
 
 
@@ -707,7 +730,7 @@ def analyze_wav_np(
     wav_path: str | Path,
     *,
     denoise: DenoiseMode = "auto",
-    switch_penalty: float = 1.2,
+    switch_penalty: float = DEFAULT_SWITCH_PENALTY,
     min_duration_ms: float = 40.0,
 ) -> AnalysisResult:
     """Load a WAV file and run pure-NumPy lip-sync analysis."""

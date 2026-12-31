@@ -17,6 +17,7 @@ import {
 } from "./constants.js";
 import {
   applyNoiseAwareSilencePrior,
+  decodeAnimeCues,
   decodeRhubarbCues,
   decodeVisemeCues,
   type ViterbiDecodeOptions,
@@ -49,6 +50,7 @@ export interface AnalysisResult {
   frames: FramePrediction[];
   rhubarbCues: LipSyncCue<RhubarbShape>[];
   visemeCues: LipSyncCue<OculusViseme>[];
+  animeCues?: LipSyncCue<string>[];
   duration: number;
   backend: InferenceBackend;
   inferenceMs: number;
@@ -390,6 +392,7 @@ export class LipSyncEngine {
         frames: [],
         rhubarbCues: [],
         visemeCues: [],
+        animeCues: [],
         duration,
         backend: this.backend,
         inferenceMs: 0,
@@ -481,11 +484,19 @@ export class LipSyncEngine {
       ...decodeOptions,
       totalDurationSec: duration,
     });
+    const animeCues = decodeAnimeCues(flatVisemeProbs, {
+      audioRmsDb: energyDb,
+      hardNonSpeech: mel.hardNonSpeech,
+      denoiseStrength: mel.denoiseStrength,
+      ...decodeOptions,
+      totalDurationSec: duration,
+    });
 
     return {
       frames,
       rhubarbCues,
       visemeCues,
+      animeCues,
       duration,
       backend: this.backend,
       inferenceMs,

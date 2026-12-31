@@ -19,6 +19,7 @@ import {
 
 interface ExportBarProps {
   cues: readonly LipSyncCue<RhubarbShape>[];
+  labCues?: readonly LipSyncCue<RhubarbShape>[];
   frames: readonly FramePrediction[];
   duration: number;
   fps: TimelineFps;
@@ -42,6 +43,7 @@ function downloadText(filename: string, content: string, mimeType = "text/plain;
 
 export function ExportBar({
   cues,
+  labCues,
   frames,
   duration,
   fps,
@@ -66,7 +68,7 @@ export function ExportBar({
     { key: "godot", label: "Godot", title: "Godot 4 .tres", file: `${baseName}.tres`, save: (file: string) => downloadText(file, toGodotTres(cues, duration), "text/plain") },
     { key: "blender", label: "Blender", title: "Blender 5 .py", file: `${baseName}_blender.py`, save: (file: string) => downloadText(file, toBlenderPython(cues, fps), "text/x-python;charset=utf-8") },
     { key: "motion3", label: "Live2D .motion3", title: "Live2D Cubism 3/4/5 .motion3.json", file: `${baseName}.motion3.json`, save: (file: string) => downloadText(file, toLive2DMotion3Json(frames, cues, fps, true, mouthSet === "anime"), "application/json") },
-    { key: "lab", label: "AviUtl .lab", title: "AviUtl2 / PSDToolKit 5-vowel .lab", file: `${baseName}.lab`, save: (file: string) => downloadText(file, toPsdToolkitLab(cues), "text/plain") },
+    { key: "lab", label: "AviUtl .lab", title: "AviUtl2 / PSDToolKit 5-vowel .lab", file: `${baseName}.lab`, save: (file: string) => downloadText(file, toPsdToolkitLab(labCues ?? cues), "text/plain") },
     { key: "json", label: "JSON", title: "Rhubarb-compatible JSON (.json)", file: `${baseName}.json`, save: (file: string) => downloadText(file, toRhubarbJson(cues, duration, soundFile), "application/json") },
     { key: "tsv", label: "TSV", title: "Rhubarb-compatible TSV (.tsv)", file: `${baseName}.tsv`, save: (file: string) => downloadText(file, toRhubarbTsv(cues), "text/tab-separated-values") },
     { key: "xml", label: "XML", title: "Rhubarb-compatible XML (.xml)", file: `${baseName}.xml`, save: (file: string) => downloadText(file, toRhubarbXml(cues, duration, soundFile), "application/xml") },

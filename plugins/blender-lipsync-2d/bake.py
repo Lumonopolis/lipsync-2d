@@ -12,10 +12,12 @@ import numpy as np
 from .core_bridge import (
     ANIME_VOWELS,
     AnalysisResult,
+    MouthCue,
     OCULUS_VISEMES,
     RHUBARB_SHAPES,
     RHUBARB_TO_ANIME_VOWEL,
     analyze_audio_np,
+    decode_anime_cues,
     get_model,
     is_score_file,
     load_score_file,
@@ -88,6 +90,18 @@ def decode_audio_file_16k(
     if not abs_path.exists():
         raise FileNotFoundError(f"Audio file not found: {abs_path}")
 
+    if abs_path.suffix.lower() == ".wav":
+        try:
+            wav, full_dur = load_wav_mono_16k_np(abs_path)
+            if trim_start_s > 0.0 or trim_end_s is not None:
+                s0 = max(0, int(round(trim_start_s * SAMPLE_RATE)))
+                s1 = wav.shape[0] if trim_end_s is None else min(wav.shape[0], int(round(trim_end_s * SAMPLE_RATE)))
+                wav = wav[s0:s1].copy()
+                full_dur = float(wav.shape[0]) / float(SAMPLE_RATE)
+            return wav, full_dur
+        except ValueError:
+            pass
+
     try:
         import aud
 
@@ -95,7 +109,7 @@ def decode_audio_file_16k(
         if trim_start_s > 0.0 or trim_end_s is not None:
             end_val = float(trim_end_s) if trim_end_s is not None else -1.0
             snd = snd.limit(float(trim_start_s), end_val)
-        data = np.asarray(snd.resample(SAMPLE_RATE, False).data(), dtype=np.float32)
+        data = np.asarray(snd.resample(SAMPLE_RATE, True).data(), dtype=np.float32)
         if data.ndim == 2:
             wav = data.mean(axis=1, dtype=np.float32) if data.shape[1] > 1 else data[:, 0].copy()
         else:
@@ -200,10 +214,10 @@ def _set_fcurve_interpolation(
                 kp.interpolation = interp
 
 
-def _dedupe_frame_cues(result: AnalysisResult, fps: float, start_frame: int) -> list[tuple[int, str]]:
+def _dedupe_cues(cues: list[MouthCue], fps: float, start_frame: int) -> list[tuple[int, str]]:
     """Map cues onto integer scene frames, keeping the last shape when two cues collapse to one frame."""
     frame_map: dict[int, str] = {}
-    for cue in result.cues:
+    for cue in cues:
         frame = start_frame + int(round(cue.start * fps))
         frame_map[frame] = cue.value
 
@@ -216,6 +230,10 @@ def _dedupe_frame_cues(result: AnalysisResult, fps: float, start_frame: int) -> 
         ordered.append((frame, shape))
         prev = shape
     return ordered
+
+
+def _dedupe_frame_cues(result: AnalysisResult, fps: float, start_frame: int) -> list[tuple[int, str]]:
+    return _dedupe_cues(result.cues, fps, start_frame)
 
 
 def bake_grease_pencil(
@@ -368,8 +386,24 @@ def bake_shape_keys(
         )
 
     keys = _dedupe_frame_cues(result, fps, start_frame)
+    anime_keys: list[tuple[int, str]] = []
+    if anime_blocks:
+        if result.anime_cues is not None:
+            anime_keys = _dedupe_cues(result.anime_cues, fps, start_frame)
+        elif result.viseme15_probs.shape[0] > 0:
+            direct_cues = decode_anime_cues(
+                result.viseme15_probs,
+                denoise_strength=result.denoise_strength,
+                total_duration=result.duration,
+            )
+            anime_keys = _dedupe_cues(direct_cues, fps, start_frame)
+        elif keys:
+            projected = [MouthCue(c.start, c.end, RHUBARB_TO_ANIME_VOWEL.get(c.value, "N")) for c in result.cues]
+            anime_keys = _dedupe_cues(projected, fps, start_frame)
+
+    active_keys = keys if rhubarb_blocks else anime_keys
     end_frame = start_frame + int(round(result.duration * fps))
-    max_frame = max(end_frame, keys[-1][0] if keys else start_frame)
+    max_frame = max(end_frame, active_keys[-1][0] if active_keys else start_frame)
 
     clear_paths = {
         f'key_blocks["{_rna_escape(kb.name)}"].value'
@@ -386,15 +420,14 @@ def bake_shape_keys(
         rhubarb_paths = {f'key_blocks["{_rna_escape(kb.name)}"].value' for kb in rhubarb_blocks.values()}
         _set_fcurve_interpolation(shape_keys, rhubarb_paths, "LINEAR" if smooth else "CONSTANT", start_frame, max_frame)
         count = len(keys)
-    elif anime_blocks and keys:
-        for frame, active_shape in keys:
-            active_vowel = RHUBARB_TO_ANIME_VOWEL.get(active_shape, "N")
+    elif anime_blocks and anime_keys:
+        for frame, active_vowel in anime_keys:
             for vowel, kb in anime_blocks.items():
                 kb.value = 1.0 if vowel == active_vowel else 0.0
                 kb.keyframe_insert(data_path="value", frame=frame)
         anime_paths = {f'key_blocks["{_rna_escape(kb.name)}"].value' for kb in anime_blocks.values()}
         _set_fcurve_interpolation(shape_keys, anime_paths, "LINEAR" if smooth else "CONSTANT", start_frame, max_frame)
-        count = len(keys)
+        count = len(anime_keys)
 
     if (oculus_blocks or curve_blocks) and result.mouth_curves.shape[0] > 0:
         n_steps = result.mouth_curves.shape[0]
