@@ -869,4 +869,57 @@ def test_blender_kuchipaku_openness_shape_keys_and_gp() -> None:
     assert [off for _, off in gp_keys] == [1, 2, 3, 4, 1]
 
 
+def test_krita_extends_clip_range_before_writing_and_verifies_readback() -> None:
+    """Regression for Krita 5.3.3 KisAnimUtils clip-end truncation past default 0–100 frame range."""
+    doc = _MockKritaDoc(w=8, h=8, fps=24)
+    doc.setFullClipRangeEndTime(100)  # Fresh Krita 5.3.3 default
+    root = doc.rootNode()
+    grp = doc.createNode("口", "grouplayer")
+    root.addChildNode(grp, None)
+    colors = {
+        "閉": bytes([10, 10, 10, 255]),
+        "小": bytes([50, 180, 50, 255]),
+        "中": bytes([200, 180, 30, 255]),
+        "大": bytes([240, 40, 40, 255]),
+    }
+    for name, px in colors.items():
+        n = doc.createNode(name, "paintlayer")
+        grp.addChildNode(n, None)
+        n.setPixelData(px * 64, 0, 0, 8, 8)
+    src = find_mouth_sources(doc)[0]
+    assert src.mode == "openness4"
+
+    # Build a 21.78s timeline (522 frames at 24 fps) extending far beyond default end=100
+    cues = [
+        MouthCue(0.0, 2.5, "X"),
+        MouthCue(2.5, 4.5, "D"),
+        MouthCue(4.5, 6.0, "B"),
+        MouthCue(6.0, 9.0, "C"),
+        MouthCue(9.0, 14.0, "X"),
+        MouthCue(14.0, 16.5, "D"),
+        MouthCue(16.5, 19.0, "C"),
+        MouthCue(19.0, 21.78, "X"),
+    ]
+
+    # Enforce Krita 5.3.3 invariant: add_blank_frame refuses frames beyond fullClipRangeEndTime()!
+    saw_end_before_first_write: list[int] = []
+    def strict_add_blank() -> None:
+        t = doc.currentTime()
+        saw_end_before_first_write.append(doc.fullClipRangeEndTime())
+        assert t <= doc.fullClipRangeEndTime(), f"Krita KisAnimUtils SAFE ASSERT: t={t} > end={doc.fullClipRangeEndTime()}"
+
+    n_written = apply_cues_to_document(
+        doc, cues, src, start_frame=0, duration_s=21.78, add_blank_frame_fn=strict_add_blank
+    )
+    assert n_written == 8
+    assert saw_end_before_first_write[0] >= 523
+    out_node = next(c for c in root.childNodes() if c.name() == "Mouth (LipSync)")
+    expected_frames = dedupe_cues_to_frames(cues, fps=24.0, start_frame=0)
+    assert len(expected_frames) == 8
+    for fr, shp in expected_frames:
+        assert out_node.hasKeyframeAtTime(fr), f"Missing keyframe at frame {fr}"
+        expected_px = {"X": colors["閉"], "B": colors["小"], "C": colors["中"], "D": colors["大"]}[shp]
+        assert out_node.pixelDataAtTime(0, 0, 1, 1, fr) == expected_px
+
+
 

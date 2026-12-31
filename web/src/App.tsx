@@ -14,7 +14,9 @@ import {
   parseScoreText,
   setCueShape,
   splitCueAtTime,
+  tryDecodeWavPcm,
   type AnalysisResult,
+  type DecodedWavPcm,
   type DenoiseMode,
   type FramePrediction,
   type InferenceBackend,
@@ -259,6 +261,7 @@ export function App() {
   const denoiseModeRef = useRef<DenoiseMode>("auto");
   const analysisRef = useRef<AnalysisResult | null>(null);
   const audioBufferRef = useRef<AudioBuffer | null>(null);
+  const analysisPcmRef = useRef<DecodedWavPcm | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -420,7 +423,10 @@ export function App() {
       setIsAnalyzing(true);
       setErrorMsg(null);
       try {
-        const res = await engine.analyzeAudio(buf, buf.sampleRate, { denoise: mode });
+        const rawPcm = analysisPcmRef.current;
+        const res = rawPcm
+          ? await engine.analyzeAudio(rawPcm.pcm, rawPcm.sampleRate, { denoise: mode })
+          : await engine.analyzeAudio(buf, buf.sampleRate, { denoise: mode });
         if (run !== analysisRun.current) return;
         analysisRef.current = res;
         setAnalysis(res);
@@ -517,7 +523,36 @@ export function App() {
         const ctx = getAudioContext();
         const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
         if (id !== request.current) return;
+        let rawPcm = tryDecodeWavPcm(arrayBuf);
+        if (!rawPcm && typeof AudioContext !== "undefined") {
+          try {
+            const dec16 = new AudioContext({ sampleRate: 16000 });
+            try {
+              const decBuf = await dec16.decodeAudioData(arrayBuf.slice(0));
+              if (id !== request.current) return;
+              const nCh = decBuf.numberOfChannels;
+              const len = decBuf.length;
+              const mono = new Float32Array(len);
+              if (nCh === 1) {
+                mono.set(decBuf.getChannelData(0));
+              } else {
+                const inv = 1 / nCh;
+                for (let c = 0; c < nCh; c++) {
+                  const ch = decBuf.getChannelData(c);
+                  for (let i = 0; i < len; i++) mono[i] = mono[i]! + ch[i]! * inv;
+                }
+              }
+              rawPcm = { pcm: mono, sampleRate: decBuf.sampleRate };
+            } finally {
+              void dec16.close().catch(() => {});
+            }
+          } catch {
+            // Fall back to playback AudioBuffer if 16 kHz AudioContext is unsupported
+          }
+        }
+        if (id !== request.current) return;
         audioBufferRef.current = decoded;
+        analysisPcmRef.current = rawPcm;
         setAudioBuffer(decoded);
         setAudioFileName(name);
         setSelectedSampleUrl(url);
@@ -556,6 +591,7 @@ export function App() {
           clipSnrDb: 60,
         };
         audioBufferRef.current = null;
+        analysisPcmRef.current = null;
         setAudioBuffer(null);
         setAudioFileName(name);
         setSelectedSampleUrl("");

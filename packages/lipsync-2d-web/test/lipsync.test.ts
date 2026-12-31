@@ -45,6 +45,7 @@ import {
   toRhubarbXml,
   toSpineJson,
   toUnityAnim,
+  tryDecodeWavPcm,
   cuesToAnimeVowels,
   cuesToOpenness,
   parseLab,
@@ -755,5 +756,39 @@ describe("Vocal synth score parsers, Cubism .motion3.json, PSDToolKit .lab, and 
     expect(toMohoDat(rbCues, 24, false, "openness4")).toContain("open\n");
     expect(toAfterEffectsJsx(rbCues, 24, "Mouth", true, "openness4")).toContain("4-frame kuchipaku mouth");
     expect(toAfterEffectsJsx(rbCues, 24, "Mouth", true, "openness3")).toContain("3-frame kuchipaku mouth");
+  });
+
+  it("decodes RIFF WAV PCM directly without browser AudioContext resampling drift", () => {
+    const sr = 16000;
+    const samples = [0, 16384, -16384, 32767, -32768];
+    const dataBytes = samples.length * 2;
+    const buf = new ArrayBuffer(44 + dataBytes);
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    u8.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+    dv.setUint32(4, 36 + dataBytes, true);
+    u8.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
+    u8.set([0x66, 0x6d, 0x74, 0x20], 12); // fmt 
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true); // PCM
+    dv.setUint16(22, 1, true); // mono
+    dv.setUint32(24, sr, true);
+    dv.setUint32(28, sr * 2, true);
+    dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true);
+    u8.set([0x64, 0x61, 0x74, 0x61], 36); // data
+    dv.setUint32(40, dataBytes, true);
+    samples.forEach((v, i) => dv.setInt16(44 + i * 2, v, true));
+
+    const dec = tryDecodeWavPcm(buf);
+    expect(dec).not.toBeNull();
+    expect(dec!.sampleRate).toBe(16000);
+    expect(dec!.pcm.length).toBe(samples.length);
+    expect(dec!.pcm[1]).toBeCloseTo(0.5, 5);
+    expect(dec!.pcm[2]).toBeCloseTo(-0.5, 5);
+    expect(dec!.pcm[4]).toBeCloseTo(-1.0, 5);
+
+    // Non-WAV bytes return null cleanly so callers fall back to decodeAudioData
+    expect(tryDecodeWavPcm(new Uint8Array([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0, 0, 0, 0, 0]))).toBeNull();
   });
 });

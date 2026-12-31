@@ -990,3 +990,124 @@ export class StreamingResampler {
     return out;
   }
 }
+
+export interface DecodedWavPcm {
+  pcm: Float32Array;
+  sampleRate: number;
+}
+
+const WAV_GUID_PCM = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71];
+const WAV_GUID_FLOAT = [0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71];
+
+function bytesMatch(u8: Uint8Array, offset: number, expected: readonly number[]): boolean {
+  if (offset + expected.length > u8.length) return false;
+  for (let i = 0; i < expected.length; i++) {
+    if (u8[offset + i] !== expected[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Direct RIFF WAV parser (PCM 8/16/24/32-bit, IEEE float 32/64-bit, EXTENSIBLE) returning exact
+ * mono float32 PCM + original sample rate without browser AudioContext hardware resampling drift.
+ * Returns null for non-WAV buffers (e.g. MP3/OGG/M4A) so callers can fall back to decodeAudioData.
+ */
+export function tryDecodeWavPcm(buffer: ArrayBuffer | Uint8Array): DecodedWavPcm | null {
+  const u8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (u8.byteLength < 12) return null;
+  if (
+    u8[0] !== 0x52 || u8[1] !== 0x49 || u8[2] !== 0x46 || u8[3] !== 0x46 || // "RIFF"
+    u8[8] !== 0x57 || u8[9] !== 0x41 || u8[10] !== 0x56 || u8[11] !== 0x45   // "WAVE"
+  ) {
+    return null;
+  }
+
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let pos = 12;
+  let fmtTag: number | null = null;
+  let channels = 1;
+  let sampleRate = SAMPLE_RATE;
+  let bitsPerSample = 16;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  while (pos + 8 <= u8.byteLength) {
+    const c0 = u8[pos]!;
+    const c1 = u8[pos + 1]!;
+    const c2 = u8[pos + 2]!;
+    const c3 = u8[pos + 3]!;
+    const chunkSize = dv.getUint32(pos + 4, true);
+    const bodyStart = pos + 8;
+    const bodyEnd = Math.min(u8.byteLength, bodyStart + chunkSize);
+
+    if (c0 === 0x66 && c1 === 0x6d && c2 === 0x74 && c3 === 0x20) {
+      // "fmt "
+      if (bodyEnd - bodyStart < 16) return null;
+      fmtTag = dv.getUint16(bodyStart, true);
+      channels = dv.getUint16(bodyStart + 2, true);
+      sampleRate = dv.getUint32(bodyStart + 4, true);
+      bitsPerSample = dv.getUint16(bodyStart + 14, true);
+      if (fmtTag === 0xfffe) {
+        if (bodyEnd - bodyStart < 40) return null;
+        if (bytesMatch(u8, bodyStart + 24, WAV_GUID_PCM)) {
+          fmtTag = 1;
+        } else if (bytesMatch(u8, bodyStart + 24, WAV_GUID_FLOAT)) {
+          fmtTag = 3;
+        } else {
+          return null;
+        }
+      }
+    } else if (c0 === 0x64 && c1 === 0x61 && c2 === 0x74 && c3 === 0x61) {
+      // "data"
+      dataOffset = bodyStart;
+      dataSize = bodyEnd - bodyStart;
+      if (fmtTag !== null) break;
+    }
+    pos = bodyStart + chunkSize + (chunkSize & 1);
+  }
+
+  if (fmtTag === null || dataOffset < 0 || channels < 1 || sampleRate < 1) return null;
+  if (fmtTag !== 1 && fmtTag !== 3) return null;
+  const bytesPerSample = Math.floor(bitsPerSample / 8);
+  const frameBytes = bytesPerSample * channels;
+  if (bytesPerSample < 1 || frameBytes < 1) return null;
+
+  const nFrames = Math.floor(dataSize / frameBytes);
+  const out = new Float32Array(nFrames);
+  if (nFrames === 0) return { pcm: out, sampleRate };
+  const invCh = 1 / channels;
+
+  for (let i = 0; i < nFrames; i++) {
+    let acc = 0;
+    const frameOff = dataOffset + i * frameBytes;
+    for (let c = 0; c < channels; c++) {
+      const off = frameOff + c * bytesPerSample;
+      if (fmtTag === 1) {
+        if (bitsPerSample === 8) {
+          acc += (u8[off]! - 128) / 128;
+        } else if (bitsPerSample === 16) {
+          acc += dv.getInt16(off, true) / 32768;
+        } else if (bitsPerSample === 24) {
+          let v = u8[off]! | (u8[off + 1]! << 8) | (u8[off + 2]! << 16);
+          if (v & 0x800000) v -= 0x1000000;
+          acc += v / 8388608;
+        } else if (bitsPerSample === 32) {
+          acc += dv.getInt32(off, true) / 2147483648;
+        } else {
+          return null;
+        }
+      } else {
+        if (bitsPerSample === 32) {
+          acc += dv.getFloat32(off, true);
+        } else if (bitsPerSample === 64) {
+          acc += dv.getFloat64(off, true);
+        } else {
+          return null;
+        }
+      }
+    }
+    out[i] = acc * invCh;
+  }
+
+  return { pcm: out, sampleRate };
+}

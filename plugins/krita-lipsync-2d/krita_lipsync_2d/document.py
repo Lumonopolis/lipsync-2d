@@ -576,6 +576,24 @@ def apply_cues_to_document(
     try:
         buffers = _extract_mouth_buffers(doc, source)
 
+        # Extend clip & playback range BEFORE creating keyframes so Krita 5.3.3 KisAnimUtils
+        # never hits SAFE ASSERT or truncates keyframes past the default 0–100 frame clip range.
+        end_frame = max(keys[-1][0], int(start_frame) + int(round(duration_s * fps)))
+        first_frame = min(keys[0][0], int(start_frame))
+        if hasattr(doc, "fullClipRangeStartTime") and hasattr(doc, "setFullClipRangeStartTime"):
+            if int(doc.fullClipRangeStartTime()) > first_frame:
+                doc.setFullClipRangeStartTime(int(first_frame))
+        if hasattr(doc, "fullClipRangeEndTime") and hasattr(doc, "setFullClipRangeEndTime"):
+            if int(doc.fullClipRangeEndTime()) < end_frame:
+                doc.setFullClipRangeEndTime(int(end_frame))
+        if hasattr(doc, "setPlayBackRange") and hasattr(doc, "playBackEndTime"):
+            if int(doc.playBackEndTime()) < end_frame:
+                pb_start = int(doc.playBackStartTime()) if hasattr(doc, "playBackStartTime") else int(first_frame)
+                doc.setPlayBackRange(min(pb_start, int(first_frame)), int(end_frame))
+        doc.waitForDone()
+        if process_events_fn is not None:
+            process_events_fn()
+
         root = doc.rootNode()
         parent = (
             source.node.parentNode()
@@ -605,7 +623,7 @@ def apply_cues_to_document(
             if process_events_fn is not None:
                 process_events_fn()
 
-        for frame_t, shape in keys:
+        def _write_key(frame_t: int, shape: str) -> None:
             doc.setCurrentTime(int(frame_t))
             doc.waitForDone()
             if process_events_fn is not None:
@@ -619,10 +637,26 @@ def apply_cues_to_document(
             out_node.setPixelData(buffers[shape], 0, 0, W, H)
             doc.waitForDone()
 
-        end_frame = max(keys[-1][0], int(start_frame) + int(round(duration_s * fps)))
-        if hasattr(doc, "fullClipRangeEndTime") and hasattr(doc, "setFullClipRangeEndTime"):
-            if int(doc.fullClipRangeEndTime()) < end_frame:
-                doc.setFullClipRangeEndTime(int(end_frame))
+        for frame_t, shape in keys:
+            _write_key(frame_t, shape)
+
+        # Readback verification: retry any missed frame once and fail explicitly if Krita dropped keyframes.
+        if hasattr(out_node, "hasKeyframeAtTime"):
+            missing = [(ft, sh) for ft, sh in keys if not out_node.hasKeyframeAtTime(int(ft))]
+            if missing:
+                if hasattr(doc, "setFullClipRangeEndTime"):
+                    doc.setFullClipRangeEndTime(int(end_frame))
+                doc.waitForDone()
+                if process_events_fn is not None:
+                    process_events_fn()
+                for frame_t, shape in missing:
+                    _write_key(frame_t, shape)
+                still_missing = [ft for ft, _ in keys if not out_node.hasKeyframeAtTime(int(ft))]
+                if still_missing:
+                    raise RuntimeError(
+                        f"Krita keyframe readback mismatch: wrote {len(keys) - len(still_missing)}/{len(keys)} "
+                        f"keyframes (missing frames: {still_missing[:8]})."
+                    )
     finally:
         if orig_active is not None and hasattr(doc, "setActiveNode"):
             try:
