@@ -462,8 +462,11 @@ export function App() {
     const firstStream = preferLocal ? DEFAULT_STREAM_MODEL_URL : FALLBACK_HF_STREAM_URL;
     const secondStream = preferLocal ? FALLBACK_HF_STREAM_URL : DEFAULT_STREAM_MODEL_URL;
     try {
-      // Try our compact 27 KB WASM SIMD128 kernel + 1.85 MiB .ls2d weights first (~0.3 ms/frame)
-      for (const ls2dUrl of [DEFAULT_LS2D_MODEL_URL, FALLBACK_HF_LS2D_URL]) {
+      // Load HF-hosted Q4_g64 + VocalGate v4e .ls2d first in production (zero 404 console noise); use ?localModel=1 locally
+      const ls2dUrls = preferLocal
+        ? [DEFAULT_LS2D_MODEL_URL, FALLBACK_HF_LS2D_URL]
+        : [FALLBACK_HF_LS2D_URL, DEFAULT_LS2D_MODEL_URL];
+      for (const ls2dUrl of ls2dUrls) {
         try {
           const simdBackend = await engine.loadSimdModel(ls2dUrl, DEFAULT_SIMD_WASM_URL);
           setBackend(simdBackend);

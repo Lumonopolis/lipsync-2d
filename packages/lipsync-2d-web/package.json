@@ -1,7 +1,7 @@
 {
   "name": "lipsync-2d-web",
   "version": "0.5.0",
-  "description": "Real-time 2D lip-sync in a 27 KB SIMD128 WASM kernel (0.38-0.47 ms/frame, 1.85 MiB Q4 weights) or ONNX Runtime Web, vocal-synth score parser (.ustx/.svp/.ust/.vsqx/.lab), anime 5-vowel decoder, and 12 DCC exporters.",
+  "description": "Real-time 2D lip-sync in a 35.3 KiB SIMD128 WASM kernel (0.38-0.47 ms/frame, 1.93 MiB Q4 + VocalGate v4e weights) or ONNX Runtime Web, vocal-synth score parser (.ustx/.svp/.ust/.vsqx/.lab), anime 5-vowel & kuchipaku decoders, and 12 DCC exporters.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

@@ -1,6 +1,6 @@
 # lipsync-2d
 
-Real-time 2D lip-sync for seven languages and Vocaloid or anime singing, packed into a `1.85 MiB` quantized model (`6.55 MiB` FP16, Apache-2.0). It runs inside a `27 KB` browser WebAssembly kernel at under half a millisecond per frame, ships as self-contained `<2 MB` offline plugins for Blender and Krita, and bridges OpenUtau, SynthV, UTAU, and VOCALOID scores straight into twelve 2D animation formats.
+Real-time 2D lip-sync for seven languages and Vocaloid or anime singing, packed into a `1.93 MiB` quantized model (`Q4_g64` + `78 KiB` causal `VocalGate v4e` BGM gate; `6.55 MiB` FP16 ONNX, Apache-2.0). It runs inside a `35.3 KiB` (`36.2 KB`) browser WebAssembly SIMD128 kernel at under half a millisecond per frame, ships as self-contained `<2 MB` offline plugins for Blender and Krita, and bridges OpenUtau, SynthV 2, UTAU, and VOCALOID scores and authored performance curves straight into Live2D, Blender 5.2, AviUtl2, and twelve 2D animation formats.
 
 **Try it:** [HF Space](https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio) · [Browser Studio](https://lumonopolis.github.io/lipsync-2d/) · [Watch Film (23.0 s, Real Blender 5.2.1 2D Animation + .ustx)](https://lumonopolis.github.io/lipsync-2d/showcase/) · [Weights](https://huggingface.co/Lumonopolis/lipsync-2d)
 
@@ -16,12 +16,12 @@ Real-time 2D lip-sync for seven languages and Vocaloid or anime singing, packed 
 
 Speech-only lip-sync tools tend to snap the mouth shut halfway through a held sung note, and most plugins make you juggle Python wheels, system binaries, or external CLI installs. `lipsync-2d v0.5` keeps everything self-contained and handles both spoken dialogue and sustained singing.
 
-- **Singing and 7-language dialogue out of the box.** The `v0.5` model handles English, Spanish, French, German, Mandarin, Korean, and Japanese speech alongside sustained vocal lines without a phoneme dictionary or per-voice calibration. Across held-out singing benchmarks (`lem-singing-corpus` and unseen `VocalSet` singers), vowel open recall climbs from `43.4–63.8%` in `v0.4` to `96.7–99.6%` (`99.8%` on the `lem-singing-corpus` direct 15-viseme slice), while zero-shot human-annotated TIMIT speech also improves on both normal and `+4` semitone high-pitched voices.
-- **Direct vocal-synth score bridge.** If you already have an OpenUtau (`.ustx`), Synthesizer V (`.svp`), UTAU (`.ust`), VOCALOID (`.vsqx`), or `.lab` project, you can load it straight into the CLI, Browser Studio, Blender extension, or Krita docker. It reads your note lyrics and timing directly into mouth cues with no audio inference needed.
-- **Tiny `<2 MB` offline plugins for Blender and Krita.** Both `blender-lipsync-2d` (`1.79 MB`, Blender 4.3–5.2+, GPL-3.0-or-later) and `krita-lipsync-2d` (`1.80 MB`, Krita 5.x, with macOS/Linux/Windows C11 libraries bundled in GitHub Releases) pack quantized `Q4_g64` weights so you don't need `pip`, `onnxruntime`, `eSpeak`, or an internet connection.
-- **Fast browser light table and `27 KB` WASM-SIMD engine.** The Browser Studio loads a `27 KB` (`26.5 KiB`) SIMD128 WebAssembly kernel and `1.85 MiB` `.ls2d` weights (`0.38–0.47 ms` per 20 ms frame on desktop and mobile, `42–53×` real-time) with an automatic `onnxruntime-web` fallback. You can switch between `9-RHUBARB` shapes and Japanese 5-vowel anime cards (`ん あ い う え お`) decoded straight from the 15-viseme head.
-- **Twelve production exports and OpenToonz drop-in CLI.** Export Rhubarb JSON/TSV/XML, Live2D Cubism `.motion3.json` (with optional `ParamA`–`ParamO` vowel curves), AviUtl / PSDToolKit `.lab`, After Effects `.jsx`, Moho / OpenToonz `.dat` (Rhubarb or Preston Blair), Spine 4.2 JSON, Unity `.anim`, Godot 4 `.tres`, Blender 5 `.py`, and transparent RGBA PNG `.zip`. Passing Rhubarb-style flags (`-r phonetic`, `--extendedShapes`, `--machineReadable`) works as a drop-in replacement inside OpenToonz and Tahoma2D.
-- **Adaptive noise and BGM handling.** `--denoise auto` suppresses stationary room noise and background music beds while leaving clean speech untouched (`0.000` F1 delta on `v0.4.0` using the unchanged Mel/Viterbi frontend, with verified clean parity in `v0.5.0`), and `--denoise on` adds stronger gating for louder music beds.
+- **Singing and 7-language dialogue out of the box.** The `v0.5` model handles English, Spanish, French, German, Mandarin, Korean, and Japanese speech alongside sustained vocal lines without a phoneme dictionary or per-voice calibration. With shipped `Q4_g64 + VocalGate v4e` (`--denoise auto`), key-disjoint `lem-singing-corpus` (`200` takes) hits **`0.926` direct anime-6 F1 (`95.6%` open)** and unseen 4-singer `VocalSet 1.1` (`635` clips) hits **`0.872` Rhubarb-9 / `0.873` anime-6 F1 (`96.5%` open, up from `43.4%` in `v0.4`)**, while zero-shot human-annotated TIMIT speech also improves on both normal and `+4` semitone high-pitched voices.
+- **Direct vocal-synth score & SynthV 2 / OpenUtau performance-curve bridge.** Load an OpenUtau (`.ustx`), Synthesizer V 1/2 (`.svp`), UTAU (`.ust`), VOCALOID (`.vsqx`), or `.lab` project straight into the CLI, Browser Studio, Blender extension, or Krita docker with zero audio inference. Use `lipsync-2d perf` to translate full authored SynthV 2 (`mouthOpening`, `loudness`, `tension`, `breathiness`, `pitchDelta`, `voicing`, `vibratoEnv`) and OpenUtau (`pitd`, `dyn`, `bre`/`brec`, `tenc`/`tens`, `voic`, `ene`) expression lanes directly into monotone-cubic Live2D `.motion3.json`, Blender 4.4+/5.2 Slotted-Action F-Curve `.py`, and UTF-8 AviUtl2 `.object` files (mouth, anticipatory breath, anti-vibrato head pitch/tilt, brow, and rest-aligned blinks).
+- **Tiny `<2 MB` offline plugins for Blender and Krita.** Both `blender-lipsync-2d` (`1.87 MB`, Blender 4.3–5.2+, GPL-3.0-or-later) and `krita-lipsync-2d` (`1.91 MB`, Krita 5.x, with macOS/Linux/Windows C11 libraries bundled in GitHub Releases) pack quantized `Q4_g64 + VocalGate v4e` weights and native Japanese kuchipaku openness modes (`閉/小/中/大` and `閉/半開/開`) so you don't need `pip`, `onnxruntime`, `eSpeak`, or an internet connection.
+- **Fast browser light table and `35.3 KiB` WASM-SIMD engine.** The Browser Studio loads a `35.3 KiB` (`36,155 B`) SIMD128 WebAssembly kernel and `1.93 MiB` `.ls2d` weights (`0.38–0.47 ms` per 20 ms frame on desktop and mobile, `42–53×` real-time) with an automatic `onnxruntime-web` fallback. You can switch between `9-RHUBARB` shapes, Japanese 5-vowel anime cards (`ん あ い う え お`) decoded straight from the 15-viseme head, and Japanese kuchipaku openness charts.
+- **Twelve production exports and OpenToonz drop-in CLI.** Export Rhubarb JSON/TSV/XML, Live2D Cubism `.motion3.json` (with optional `ParamA`–`ParamO` vowel curves), AviUtl / PSDToolKit `.lab`, AviUtl2 `.object`, After Effects `.jsx`, Moho / OpenToonz `.dat` (Rhubarb or Preston Blair), Spine 4.2 JSON, Unity `.anim`, Godot 4 `.tres`, Blender 5 `.py`, and transparent RGBA PNG `.zip`. Passing Rhubarb-style flags (`-r phonetic`, `--extendedShapes`, `--machineReadable`) works as a drop-in replacement inside OpenToonz and Tahoma2D.
+- **Causal `VocalGate v4e` BGM suppression.** Bundled `.npz` and `.ls2d` archives embed a `~78 KiB` causal `VocalGate v4e` (`Q8_g64`) active under `--denoise auto` and `on` — cutting pure-BGM jaw-flap to `2.50%` (`Hard104`) / `3.37%` (`Canon104`) / `0.00%` (`Legacy3`) while keeping `96.5%` open recall on unseen human singing and `0.633` R9 Macro-F1 on clean TIMIT speech.
 
 ## Working on a take
 
@@ -50,6 +50,11 @@ lipsync-2d chorus.wav -f lab -o chorus.lab
 
 # Convert an OpenUtau or SynthV vocal score directly (no audio needed)
 lipsync-2d track.ustx -f motion3 -o track.motion3.json
+
+# Translate full SynthV 2 (.svp) or OpenUtau (.ustx) performance lanes into Live2D / Blender 5.2 / AviUtl2
+lipsync-2d perf song.svp -f motion3 -o song.motion3.json
+lipsync-2d perf song.ustx -f blender -o song_fcurves.py
+lipsync-2d perf song.svp -f aviutl2 -o song.object
 
 # Batch a whole dialogue folder in one session
 lipsync-2d batch ./dialogue/ -o ./out/ -f all --fps 24
@@ -81,8 +86,8 @@ On zero-shot human-annotated TIMIT speech (90 balanced 45M/45F speakers, zero tr
 | TIMIT Bilabial `A` (`p, b, m`) F1 ↑ | **0.576** | 0.323 (`Rhubarb v1.14.0`) | **+25.3 pts** |
 | TIMIT `+4 st` High-Pitch Female Macro-F1 (raw) ↑ | **0.493** | 0.277 (`Rhubarb v1.14.0`) | **+21.5 pts (1.78×)** |
 | TIMIT Direct 6-Class Anime Macro-F1 (`0 st`) ↑ | **0.714** | 0.663 (`pyoko TonePrism v1`) | **+5.2 pts** |
-| Singing `lem-singing-corpus` Val Direct 6-Class F1 ↑ | **0.922** (`0.933` Q4) | 0.496 (`pyoko TonePrism v1`) | **+42.5 pts** |
-| Singing `VocalSet 1.1` Unseen 4 Singers F1 (`R9→A6`) ↑ | **0.901** (`99.6%` open) | 0.234 (`lipsync-2d v0.4`) | **+66.7 pts** |
+| Singing `lem-singing-corpus` Test (200 takes, shipped Q4+VG `auto`) ↑ | **0.926** A6 (`95.6%` open) | 0.542 (`pyoko TonePrism v1`) | **+38.4 pts** |
+| Singing `VocalSet 1.1` Unseen 4 Singers (635 clips, shipped Q4+VG `auto`) ↑ | **0.872** R9 / **0.873** A6 (`96.5%` open) | 0.436 A6 (`pyoko`) / 0.149 R9 (`Rhubarb`) | **+43.7 / +72.3 pts** |
 
 Full singing tables, head-to-head comparisons against `pyoko v0.6.0` and `Rhubarb v1.14.0`, 7-language scores (3,600 utterances), `Q4_g64`/`Q8_g64`/`FP16` quantization deltas, noisy/BGM benchmarks, latency, and headless DCC checks live in [BENCHMARKS.md](BENCHMARKS.md) and [MODEL_CARD.md](MODEL_CARD.md). If you only want ultra-low-latency (`10 ms` lookahead) live streaming of continuous Live2D/VRM curves in Rust, C, or a Web `AudioWorklet` on spoken ZH/JA/EN audio, [`tsubaki39/pyoko`](https://github.com/tsubaki39/pyoko) is lighter and built specifically for that loop; reach for `lipsync-2d` when you need singing, full 9-shape/15-viseme consonants, vocal-synth score bridges, or Blender/Krita/12-format animation exports.
 

@@ -1,6 +1,6 @@
 # lipsync-2d-web
 
-Real-time 2D lip-sync in the browser for 7-language speech and Vocaloid or anime singing. It ships a `27 KB` (`26.5 KiB`) zero-dependency SIMD128 WebAssembly kernel (`lipsync2d_simd.wasm`) that runs `1.85 MiB` `Q4_g64` `.ls2d` weights at `0.38–0.47 ms` per 20 ms frame (`42–53×` real-time), with an optional `onnxruntime-web` fallback for older browsers. The package also bundles adaptive BGM and noise suppression, vocal-synth score parsers (`.ustx`, `.svp`, `.ust`, `.vsqx`, `.lab`), direct 5-vowel anime decoding (`ん あ い う え お`), interactive cue editing helpers, and 12 production exporters.
+Real-time 2D lip-sync in the browser for 7-language speech and Vocaloid or anime singing. It ships a `35.3 KiB` (`36.2 KB`) zero-dependency SIMD128 WebAssembly kernel (`lipsync2d_simd.wasm`) that runs `1.93 MiB` `Q4_g64` + `VocalGate v4e` `.ls2d` weights at `0.38–0.47 ms` per 20 ms frame (`42–53×` real-time), with an optional `onnxruntime-web` fallback for older browsers. The package also bundles adaptive BGM and noise suppression, vocal-synth score parsers (`.ustx`, `.svp`, `.ust`, `.vsqx`, `.lab`), direct 5-vowel anime (`ん あ い う え お`) and Japanese kuchipaku openness decoding, interactive cue editing helpers, and 12 production exporters.
 
 - **Live Browser Studio:** https://huggingface.co/spaces/Lumonopolis/lipsync-2d-studio
 - **Weights (Apache-2.0):** https://huggingface.co/Lumonopolis/lipsync-2d
@@ -12,7 +12,7 @@ Real-time 2D lip-sync in the browser for 7-language speech and Vocaloid or anime
 npm install lipsync-2d-web
 ```
 
-## Fast path: 27 KB SIMD128 WASM + 1.85 MiB `.ls2d` weights
+## Fast path: 35.3 KiB SIMD128 WASM + 1.93 MiB `.ls2d` weights
 
 Copy `node_modules/lipsync-2d-web/wasm/lipsync2d_simd.wasm` into your static assets (for example `/wasm/lipsync2d_simd.wasm`) and load the compact `v0.5` `.ls2d` archive directly. You don't need to serve the 29 MB `onnxruntime-web` WASM bundle when using `.ls2d`.
 

@@ -54,12 +54,24 @@ def _resolve_or_build_npz(
     if env_npz and Path(env_npz).exists():
         return Path(env_npz)
 
-    # Check local HF cache first before hitting network
+    hf_npz_name: str | None = None
+    if vocal_gate_arg is None:
+        if quant in ("q4", "q4_g64"):
+            hf_npz_name = "lipsync_student_q4.npz"
+        elif quant == "fp16":
+            hf_npz_name = "lipsync_student_fp16.npz"
+
+    # Check local HF cache first before hitting network (prefer prebuilt VocalGate-embedded .npz)
     hf_root = Path.home() / ".cache" / "huggingface" / "hub" / f"models--{repo_id.replace('/', '--')}" / "snapshots"
     if hf_root.is_dir():
+        if hf_npz_name is not None:
+            for cand in sorted(hf_root.glob(f"*/{hf_npz_name}")):
+                return cand
         for cand in sorted(hf_root.glob("*/onnx/lipsync_student_offline_fp16.onnx")):
             out_npz = cache_dir / out_name
-            return export_npz_weights(cand, out_npz, dtype="float16", quant=quant, compressed=False)
+            return export_npz_weights(
+                cand, out_npz, dtype="float16", quant=quant, compressed=False, vocal_gate_path=vocal_gate_arg
+            )
 
     from huggingface_hub import hf_hub_download
 
@@ -67,6 +79,11 @@ def _resolve_or_build_npz(
         hf_hub_download(repo_id=repo_id, filename="config.json", repo_type="model")
     except Exception:
         pass
+    if hf_npz_name is not None:
+        try:
+            return Path(hf_hub_download(repo_id=repo_id, filename=hf_npz_name, repo_type="model"))
+        except Exception:
+            pass
     onnx_path = Path(
         hf_hub_download(
             repo_id=repo_id,
@@ -75,7 +92,9 @@ def _resolve_or_build_npz(
         )
     )
     out_npz = cache_dir / out_name
-    return export_npz_weights(onnx_path, out_npz, dtype="float16", quant=quant, compressed=False)
+    return export_npz_weights(
+        onnx_path, out_npz, dtype="float16", quant=quant, compressed=False, vocal_gate_path=vocal_gate_arg
+    )
 
 
 def _copy_core_package(dst_core_dir: Path) -> None:
